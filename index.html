@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rebelião dos Monstros — Roguelike 2D</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="canvas-stage">
+      <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+      <!-- Barra superior de utilidades -->
+      <div id="top-controls">
+        <button id="btn-mute" type="button" title="Alternar som (M)">🔊 Som</button>
+        <button id="btn-pause" type="button" class="hidden" title="Pausar jogo (Esc / P)">⏸ Pausar</button>
+      </div>
+
+      <!-- HUD In-Game (visível apenas em PLAYING) -->
+      <div id="hud-overlay" class="hidden" aria-live="polite">
+        <div class="hud-top-row">
+          <div class="hud-panel hud-vitals">
+            <div class="hud-bar-group">
+              <div class="hud-bar-header">
+                <span class="hud-label">❤️ Vida</span>
+                <span id="hud-hp-text" class="hud-value">120 / 120</span>
+              </div>
+              <div class="progress-track hp-track">
+                <div id="hud-hp-fill" class="progress-fill hp-fill" style="width: 100%;"></div>
+              </div>
+            </div>
+            <div class="hud-energy-pill" title="Energia Maligna acumulada para o Santuário">
+              <span class="energy-orb">🔮</span>
+              <span class="energy-label">Energia Maligna:</span>
+              <strong id="hud-energy-value">0</strong>
+            </div>
+          </div>
+
+          <div class="hud-panel hud-stage-box">
+            <div id="hud-stage-label" class="hud-stage-title">Fase 1/10 — Clareira dos Esporos</div>
+            <div class="hud-enemies-line">
+              <span>👾 Inimigos restantes:</span>
+              <strong id="hud-enemies-remaining">25</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Barra do Chefe Final (Fase 10) -->
+        <div id="hud-boss-bar" class="hud-boss-wrap hidden">
+          <div class="hud-boss-header">
+            <span id="hud-boss-name">👑 Rei Monstro</span>
+            <span id="hud-boss-hp-text">2064 / 2064</span>
+          </div>
+          <div class="progress-track boss-track">
+            <div id="hud-boss-hp-fill" class="progress-fill boss-fill" style="width: 100%;"></div>
+          </div>
+        </div>
+
+        <div class="hud-bottom-row">
+          <div class="hud-panel hud-dash-stats">
+            <div class="hud-dash-group">
+              <div class="hud-bar-header">
+                <span class="hud-label">💨 Dash</span>
+                <span id="hud-dash-text" class="hud-value">Pronto</span>
+              </div>
+              <div class="progress-track dash-track">
+                <div id="hud-dash-fill" class="progress-fill dash-fill" style="width: 100%;"></div>
+              </div>
+            </div>
+            <div id="hud-stats-mini" class="hud-stats-mini"></div>
+          </div>
+
+          <div class="hud-controls-hint">
+            <span><strong>WASD / Setas</strong> Mover</span>
+            <span>•</span>
+            <span><strong>Clique Esq / Espaço</strong> Golpe Físico</span>
+            <span>•</span>
+            <span><strong>Clique Dir / Shift</strong> Dash</span>
+          </div>
+
+          <div class="hud-panel hud-candies-box">
+            <div class="hud-candies-title">🍬 Balas Ativas</div>
+            <div id="hud-candies-list" class="hud-candies-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tela 1: Título & Criador Modular de Monstro -->
+      <section id="screen-title-creator" class="overlay-screen">
+        <div class="creator-shell card-surface">
+          <header class="creator-header">
+            <div class="title-badge">Roguelike 2D • 100% Corpo a Corpo</div>
+            <h1 class="game-logo">Rebelião dos Monstros</h1>
+            <p class="game-tagline">Monte seu monstro rebelde, sorteie um doce proibido e enfrente a horda em 10 arenas.</p>
+            <div id="creator-best-record" class="record-banner"></div>
+          </header>
+
+          <div class="creator-main-grid">
+            <div class="creator-preview-col">
+              <div class="preview-frame">
+                <canvas id="creator-preview-canvas" width="260" height="260"></canvas>
+              </div>
+              <button id="btn-randomize" type="button" class="btn btn-secondary">🎲 Aleatório</button>
+
+              <div id="creator-candy-box" class="candy-starter-box">
+                <div id="creator-candy-preview" class="candy-starter-preview">
+                  <span class="candy-placeholder">🍬 Sorteie sua bala inicial misteriosa ou inicie para revelar!</span>
+                </div>
+                <button id="btn-draw-starter-candy" type="button" class="btn btn-accent">🍬 Sortear Bala Inicial</button>
+              </div>
+            </div>
+
+            <div class="creator-controls-col">
+              <div id="creator-controls" class="creator-controls-grid"></div>
+
+              <div class="controls-legend-card">
+                <span class="legend-title">Controles da Arena:</span>
+                <div class="legend-items">
+                  <span><kbd>WASD</kbd> / <kbd>Setas</kbd> Mover</span>
+                  <span><kbd>Clique Esq</kbd> / <kbd>Espaço</kbd> Golpe em arco</span>
+                  <span><kbd>Clique Dir</kbd> / <kbd>Shift</kbd> Dash invulnerável</span>
+                </div>
+              </div>
+
+              <div class="creator-start-row">
+                <button id="btn-start-run" type="button" class="btn btn-primary btn-lg">⚔️ Iniciar Rebelião</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tela 2: Modal de Narrativa -->
+      <section id="screen-narrative" class="overlay-screen hidden">
+        <div class="modal-card card-surface">
+          <div id="narrative-kicker" class="modal-kicker">Prólogo</div>
+          <h2 id="narrative-title" class="modal-title">O Despertar da Rebelião</h2>
+          <div id="narrative-text" class="modal-body"></div>
+          <div id="narrative-meta" class="modal-meta"></div>
+          <div class="modal-actions">
+            <button id="btn-narrative-continue" type="button" class="btn btn-primary btn-lg">Continuar</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tela 3: Recompensa da Fase (+1 Bala Única) -->
+      <section id="screen-stage-reward" class="overlay-screen hidden">
+        <div class="modal-card card-surface reward-card">
+          <div class="modal-kicker">Arena Conquistada!</div>
+          <h2 id="reward-stage-title" class="modal-title">Fase Concluída</h2>
+          <p id="reward-narrative-text" class="modal-subtitle"></p>
+
+          <div id="reward-candy-card" class="reward-candy-panel">
+            <div id="reward-candy-type" class="candy-type-pill">Bala Passiva</div>
+            <h3 id="reward-candy-name" class="reward-candy-name">Bala Misteriosa</h3>
+            <p id="reward-candy-desc" class="reward-candy-desc"></p>
+            <div id="reward-candy-scale" class="reward-candy-scale"></div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-reward-continue" type="button" class="btn btn-primary btn-lg">Ir ao Santuário</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tela 4: Santuário de Energia Maligna (Upgrades 1..10) -->
+      <section id="screen-upgrade-shop" class="overlay-screen hidden">
+        <div class="shop-shell card-surface">
+          <header class="shop-header">
+            <div>
+              <div class="modal-kicker">Santuário de Energia Maligna</div>
+              <h2 class="modal-title">Fortaleça sua Rebelião</h2>
+              <p id="shop-stage-info" class="modal-subtitle"></p>
+            </div>
+            <div class="shop-energy-badge">
+              <span>🔮 Energia Maligna Disponível</span>
+              <strong id="shop-energy-display">0</strong>
+            </div>
+          </header>
+
+          <div id="shop-stats-grid" class="shop-stats-grid"></div>
+
+          <div class="shop-candies-footer">
+            <div class="shop-candies-label">🍬 Balas na Run:</div>
+            <div id="shop-candies-summary" class="shop-candies-summary"></div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-next-stage" type="button" class="btn btn-primary btn-lg">Avançar</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Modal de Pausa -->
+      <section id="screen-pause" class="overlay-screen hidden">
+        <div class="modal-card card-surface pause-card">
+          <div class="modal-kicker">Jogo Pausado</div>
+          <h2 class="modal-title">Respirar Antes do Próximo Golpe</h2>
+          <p class="modal-subtitle">A horda aguarda sua decisão.</p>
+          <div class="modal-actions vertical-actions">
+            <button id="btn-resume" type="button" class="btn btn-primary btn-lg">Retomar</button>
+            <button id="btn-quit-run" type="button" class="btn btn-danger">Abandonar Run</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tela 5: Fim de Run (Vitória ou Derrota) -->
+      <section id="screen-end" class="overlay-screen hidden">
+        <div class="modal-card card-surface end-card">
+          <h2 id="end-title" class="modal-title">Fim da Rebelião</h2>
+          <div id="end-narrative" class="modal-body"></div>
+          <div id="end-stats-summary" class="end-summary-grid"></div>
+          <div id="end-records" class="end-records-box"></div>
+          <div class="modal-actions">
+            <button id="btn-restart-run" type="button" class="btn btn-primary btn-lg">Nova Rebelião</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
