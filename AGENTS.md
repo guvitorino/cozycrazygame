@@ -37,7 +37,7 @@ Este documento define as diretrizes e regras de negócio para o **Swarm do Googl
 - **Progressão de balas:** Ao completar cada fase, o jogador ganha **+1 bala** (sorteada entre os tipos ainda não obtidos).
 - **Escalonamento:** O efeito e o dano/comportamento das balas dependem diretamente dos **atributos reais atuais do personagem** (`Força`, `Velocidade`, `Regeneração`) — **nunca** de `Sorte`.
 
-## 6. Atributos (Status) e Energia Maligna
+## 6. Atributos (Status), Energia Maligna e Super Saiyajin
 - Inimigos derrotados acumulam **Energia Maligna**.
 - **Momento de upgrade:** **Apenas 1 parada de upgrade ao final de cada fase**, onde o jogador pode gastar livremente a Energia Maligna acumulada (com custo crescente por nível) antes de seguir para a próxima sala.
 - **Escala:** Cada status vai do nível **1 ao 10**.
@@ -47,8 +47,15 @@ Este documento define as diretrizes e regras de negócio para o **Swarm do Googl
   3. **Regeneração:** Aumenta a velocidade de recuperação de vida ao longo do tempo (e escala balas ligadas a sustentação).
   4. **Sorte:** **NÃO FAZ ABSOLUTAMENTE NADA.** É uma pegadinha proposital para enganar o jogador.
      - *Instrução crítica para o Swarm:* **NENHUM** agente deve conectar `Sorte` a crítico, drop, RNG, desvio ou efeito das balas. Mantenha o status visível na UI, comprável com Energia Maligna (1–10) e com descrição convincente, mas com **zero efeito mecânico** no código.
+- **Transformação Super Saiyajin (v4):**
+  - Progressão permanente na run (`SSJ 1 → 2 → 3 → 4 → Deus`) via Orbe na arena (comprado com Energia Maligna), disponível **apenas a partir da Fase 3 (`stageId >= 3`)** e limitada a **no máximo 1 transformação por fase**. Reseta ao morrer ou reiniciar a run.
+  - **Reajuste econômico:** a cada transformação Super Saiyajin realizada na run, o preço de todos os 4 upgrades do Santuário (incluindo `Sorte`) aumenta em **+10% composto** (`Math.round(baseCost * 1.10^N)`), persistindo até o fim da run e resetando ao morrer/reiniciar. O preço do Orbe SSJ mantém sua própria curva.
 
-## 7. Restrições Técnicas e Documentação do Swarm
+## 7. Direção de Arte, UI e Restrições Técnicas (v4)
+- **Direção visual (arenas e UI):** estética **dark-cute de alto contraste / recorte e tinta** (inspirada em *Cult of the Lamb*, sem cópia literal).
+- **Arenas:** pipeline híbrido autocontido (props reaproveitados do `kenney_background-elements` com tintura/contorno + chão/bordas/decals/partículas procedurais em offscreen canvas por `stageId`), sombras ovais de contato sob todas as entidades, vinheta atmosférica e **grid tático desligado por padrão**.
+- **UI/HUD:** visual 100% de jogo (faixas recortadas, contorno de tinta marcado, sombra sólida deslocada, ícones SVG unificados e **zero emojis**), aplicado a toda a interface (HUD, Criador, Santuário e modais). Legenda de controles exibida apenas no Criador e no Modal de Pausa (zero ruído durante o combate).
+- **Preservação de gameplay:** manter física, colisões, mira, dano, IA e isolamento de `Sorte`, alterando apenas o necessário para legibilidade/contraste e as regras explícitas de SSJ/economia.
 - Garanta controles responsivos e claros para desktop (teclado/mouse).
 - Inicialize o áudio apenas após a primeira interação do usuário (política de autoplay dos navegadores).
 - Siga obrigatoriamente o contrato compartilhado em [docs/SPEC.md](./docs/SPEC.md) e o plano de divisão de trabalho em [docs/SWARM_PLAN.md](./docs/SWARM_PLAN.md) antes de editar módulos em paralelo, evitando conflitos de nomes de variáveis e regras.

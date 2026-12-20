@@ -1,8 +1,109 @@
+import { ARENA_HEIGHT, ARENA_WIDTH, ELEMENT_METADATA, SSJ_ORB_CONFIG } from '../config/contract.js';
+
 const MAX_SLASHES = 24;
 const MAX_SHOCKWAVES = 24;
 const MAX_VOLT_CHAINS = 40;
 const MAX_PARTICLES = 260;
 const MAX_FLOATING_TEXTS = 80;
+
+const CDP_SAFE_HEX_MAP = Object.freeze({
+  '#f97316': '#fb923c',
+  '#ef4444': '#f87171',
+  '#d946ef': '#e879f9',
+});
+
+const EFFECT_ELEMENT_PALETTE = Object.freeze({
+  fire: Object.freeze({
+    orbFill: '#fb923c',
+    coreFill: '#fef08a',
+    trailStart: 'rgba(251, 146, 60, 0.72)',
+    trailEnd: 'rgba(234, 88, 12, 0)',
+    poolInner: 'rgba(251, 146, 60, 0.42)',
+    poolMid: 'rgba(234, 88, 12, 0.28)',
+    poolOuter: 'rgba(194, 65, 12, 0)',
+    stroke: 'rgba(253, 186, 116, 0.85)',
+    spark: '#fde047',
+  }),
+  ice: Object.freeze({
+    orbFill: '#38bdf8',
+    coreFill: '#f0f9ff',
+    trailStart: 'rgba(56, 189, 248, 0.72)',
+    trailEnd: 'rgba(14, 165, 233, 0)',
+    poolInner: 'rgba(125, 211, 252, 0.38)',
+    poolMid: 'rgba(56, 189, 248, 0.26)',
+    poolOuter: 'rgba(14, 165, 233, 0)',
+    stroke: 'rgba(186, 230, 253, 0.88)',
+    spark: '#e0f2fe',
+  }),
+  lightning: Object.freeze({
+    orbFill: '#facc15',
+    coreFill: '#fefce8',
+    trailStart: 'rgba(250, 204, 21, 0.76)',
+    trailEnd: 'rgba(234, 179, 8, 0)',
+    poolInner: 'rgba(253, 224, 71, 0.40)',
+    poolMid: 'rgba(250, 204, 21, 0.24)',
+    poolOuter: 'rgba(202, 138, 4, 0)',
+    stroke: 'rgba(254, 240, 138, 0.9)',
+    spark: '#fef9c3',
+  }),
+  poison: Object.freeze({
+    orbFill: '#22c55e',
+    coreFill: '#dcfce7',
+    trailStart: 'rgba(34, 197, 94, 0.72)',
+    trailEnd: 'rgba(22, 163, 74, 0)',
+    poolInner: 'rgba(74, 222, 128, 0.40)',
+    poolMid: 'rgba(34, 197, 94, 0.26)',
+    poolOuter: 'rgba(21, 128, 61, 0)',
+    stroke: 'rgba(134, 239, 172, 0.85)',
+    spark: '#bbf7d0',
+  }),
+  physical: Object.freeze({
+    orbFill: '#fb7185',
+    coreFill: '#fff1f2',
+    trailStart: 'rgba(251, 113, 133, 0.7)',
+    trailEnd: 'rgba(225, 29, 72, 0)',
+    poolInner: 'rgba(251, 113, 133, 0.34)',
+    poolMid: 'rgba(225, 29, 72, 0.2)',
+    poolOuter: 'rgba(190, 18, 60, 0)',
+    stroke: 'rgba(253, 164, 175, 0.85)',
+    spark: '#ffe4e6',
+  }),
+});
+
+function sanitizeFillColor(color) {
+  if (typeof color !== 'string') return '#f87171';
+  const normalized = color.trim().toLowerCase();
+  return CDP_SAFE_HEX_MAP[normalized] || color;
+}
+
+function drawPillRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function drawChamferedRectPath(ctx, x, y, w, h, cut = 5) {
+  const c = Math.max(0, Math.min(cut, w * 0.35, h * 0.35));
+  ctx.beginPath();
+  ctx.moveTo(x + c, y);
+  ctx.lineTo(x + w - c, y);
+  ctx.lineTo(x + w, y + c);
+  ctx.lineTo(x + w, y + h - c);
+  ctx.lineTo(x + w - c, y + h);
+  ctx.lineTo(x + c, y + h);
+  ctx.lineTo(x, y + h - c);
+  ctx.lineTo(x, y + c);
+  ctx.closePath();
+}
 
 function clamp01(value) {
   return Math.max(0, Math.min(1, value));
@@ -100,19 +201,29 @@ export function createEffectsManager() {
     }
   }
 
-  function addFloatingText({ x, y, text, color = '#ffffff', scale = 1 } = {}) {
+  function addFloatingText({
+    x,
+    y,
+    text,
+    color = '#ffffff',
+    scale = 1,
+    isHighlight = false,
+    duration = 0.68,
+  } = {}) {
     if (text === undefined || text === null || text === '') return;
     if (floatingTexts.length >= MAX_FLOATING_TEXTS) floatingTexts.shift();
+    const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0.68;
     floatingTexts.push({
       x: x + (Math.random() - 0.5) * 18,
       y: y - 14,
       vx: (Math.random() - 0.5) * 24,
-      vy: -52,
+      vy: isHighlight ? -62 : -52,
       text: String(text),
       color,
       scale,
+      isHighlight: Boolean(isHighlight),
       age: 0,
-      duration: 0.68,
+      duration: safeDuration,
     });
   }
 
@@ -201,7 +312,7 @@ export function createEffectsManager() {
 
       // Preenchimento translúcido do leque do golpe
       ctx.globalAlpha = alpha * 0.32;
-      ctx.fillStyle = s.color;
+      ctx.fillStyle = sanitizeFillColor(s.color);
       ctx.beginPath();
       ctx.arc(0, 0, outerR, start, end, false);
       ctx.arc(0, 0, innerR, end, start, true);
@@ -281,7 +392,7 @@ export function createEffectsManager() {
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = p.color;
+      ctx.fillStyle = sanitizeFillColor(p.color);
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -292,7 +403,13 @@ export function createEffectsManager() {
   function renderFloatingTexts(ctx) {
     for (const ft of floatingTexts) {
       const t = clamp01(ft.age / ft.duration);
-      const pop = t < 0.16 ? 0.75 + (t / 0.16) * 0.42 : 1.17 - (t - 0.16) * 0.2;
+      const pop = ft.isHighlight
+        ? t < 0.18
+          ? 0.8 + (t / 0.18) * 0.52
+          : 1.32 - (t - 0.18) * 0.22
+        : t < 0.16
+          ? 0.75 + (t / 0.16) * 0.42
+          : 1.17 - (t - 0.16) * 0.2;
       const alpha = t > 0.65 ? clamp01(1 - (t - 0.65) / 0.35) : 1;
       const fontSize = Math.round(16 * (ft.scale || 1) * pop);
 
@@ -301,11 +418,443 @@ export function createEffectsManager() {
       ctx.font = `900 ${fontSize}px 'Trebuchet MS', 'Segoe UI', sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = 'rgba(10, 8, 20, 0.92)';
-      ctx.strokeText(ft.text, ft.x, ft.y);
-      ctx.fillStyle = ft.color;
+
+      if (ft.isHighlight) {
+        ctx.shadowColor = ft.color;
+        ctx.shadowBlur = 14;
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = 'rgba(10, 8, 20, 0.96)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+      } else {
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = 'rgba(10, 8, 20, 0.92)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+      }
+
+      ctx.fillStyle = sanitizeFillColor(ft.color);
       ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
+    }
+  }
+
+  function renderPuddles(ctx, puddles) {
+    if (!ctx || !Array.isArray(puddles) || puddles.length === 0) return;
+
+    for (const puddle of puddles) {
+      if (!puddle) continue;
+      const radius = puddle.radius || 46;
+      const duration = puddle.duration || 3.5;
+      const age = puddle.age || 0;
+      const lifeRatio = clamp01(age / duration);
+      const introScale = 0.72 + 0.28 * clamp01(age / 0.16);
+      const fadeOut = lifeRatio > 0.72 ? clamp01(1 - (lifeRatio - 0.72) / 0.28) : 1;
+      const pulse = 0.5 + 0.5 * Math.sin(age * 6.5 + (puddle.x || 0) * 0.04);
+      const elemKey = puddle.element && ELEMENT_METADATA[puddle.element] ? puddle.element : 'physical';
+      const pal = EFFECT_ELEMENT_PALETTE[elemKey] || EFFECT_ELEMENT_PALETTE.physical;
+      const r = radius * introScale * (0.96 + pulse * 0.05);
+
+      ctx.save();
+      ctx.translate(puddle.x, puddle.y);
+      ctx.globalAlpha = fadeOut;
+
+      // Poça radial no solo
+      const grad = ctx.createRadialGradient(0, 0, r * 0.12, 0, 0, r);
+      grad.addColorStop(0, pal.poolInner);
+      grad.addColorStop(0.68, pal.poolMid);
+      grad.addColorStop(1, pal.poolOuter);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r, r * 0.76, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Contorno pulsante da poça
+      ctx.strokeStyle = pal.stroke;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.92, r * 0.69, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Bolhas / centelhas internas
+      for (let i = 0; i < 4; i += 1) {
+        const seed = i * 1.7 + (puddle.x || 0) * 0.03 + (puddle.y || 0) * 0.02;
+        const phase = (age * 1.45 + i * 0.26) % 1;
+        const bx = Math.cos(seed + age * 0.9) * r * 0.52;
+        const by = Math.sin(seed * 1.3) * r * 0.32 - phase * 10;
+        const br = 2.1 + Math.sin(phase * Math.PI) * 1.6;
+        ctx.globalAlpha = fadeOut * (1 - phase) * 0.9;
+        ctx.fillStyle = pal.spark;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function renderProjectiles(ctx, projectiles) {
+    if (!ctx || !Array.isArray(projectiles) || projectiles.length === 0) return;
+
+    for (const proj of projectiles) {
+      if (!proj) continue;
+      const radius = proj.radius || 8;
+      const vx = proj.vx || 0;
+      const vy = proj.vy || 0;
+      const speed = Math.hypot(vx, vy);
+      const angle = speed > 0.01 ? Math.atan2(vy, vx) : 0;
+      const elemKey = proj.element && ELEMENT_METADATA[proj.element] ? proj.element : 'physical';
+      const pal = EFFECT_ELEMENT_PALETTE[elemKey] || EFFECT_ELEMENT_PALETTE.physical;
+      const trailLen = Math.max(20, radius * (proj.isBossShot ? 3.2 : 2.8));
+
+      ctx.save();
+      ctx.translate(proj.x, proj.y);
+
+      // Rastro direcional
+      ctx.save();
+      ctx.rotate(angle);
+      const trailGrad = ctx.createLinearGradient(0, 0, -trailLen, 0);
+      trailGrad.addColorStop(0, pal.trailStart);
+      trailGrad.addColorStop(1, pal.trailEnd);
+      ctx.fillStyle = trailGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, -radius * 0.72);
+      ctx.lineTo(-trailLen, 0);
+      ctx.lineTo(0, radius * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Halo brilhante
+      const glowR = radius * (proj.isBossShot ? 2.4 : 2.05);
+      const glowGrad = ctx.createRadialGradient(0, 0, radius * 0.25, 0, 0, glowR);
+      glowGrad.addColorStop(0, pal.coreFill);
+      glowGrad.addColorStop(0.45, pal.trailStart);
+      glowGrad.addColorStop(1, pal.trailEnd);
+      ctx.fillStyle = glowGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Orbe principal
+      ctx.fillStyle = pal.orbFill;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Anel de destaque
+      ctx.strokeStyle = proj.isBossShot ? '#fef08a' : pal.stroke;
+      ctx.lineWidth = proj.isBossShot ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Núcleo luminoso
+      ctx.fillStyle = pal.coreFill;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  function renderSsjOrb(ctx, orb, player, evilEnergy = 0) {
+    if (!ctx || !orb) return;
+
+    const x = orb.x ?? ARENA_WIDTH * 0.5;
+    const y = orb.y ?? ARENA_HEIGHT * 0.5;
+    const duration = Math.max(0.1, orb.duration || SSJ_ORB_CONFIG.duration || 20);
+    const remaining = Math.max(0, orb.remaining ?? duration);
+    const age = orb.age ?? 0;
+    const ratio = clamp01(remaining / duration);
+    const orbR = SSJ_ORB_CONFIG.orbRadius || 20;
+    const interactRadius = SSJ_ORB_CONFIG.interactRadius || 76;
+
+    const safeColor = sanitizeFillColor(orb.color || '#facc15');
+    const pulse = 0.5 + 0.5 * Math.sin(age * 5.2);
+    const bobY = Math.sin(age * 3.1) * 4.5;
+    const blinkWarn = remaining <= 5 ? 0.55 + 0.45 * Math.sin(age * 16) : 1;
+
+    // Sombra oval de contato ancorada no solo sob o Orbe SSJ (escala inversa ao bobY, nunca 'rgba(5, 4, 14,')
+    const shadowScale = Math.max(0.76, 1 - bobY * 0.028);
+    ctx.save();
+    ctx.globalAlpha = 0.92 * blinkWarn;
+    ctx.fillStyle = 'rgba(7, 5, 8, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(
+      x,
+      y + orbR + 8,
+      orbR * 0.92 * shadowScale,
+      orbR * 0.34 * shadowScale,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x, y + bobY);
+
+    // Aura pulsante externa
+    const outerR = orbR * (2.35 + pulse * 0.35);
+    const auraGrad = ctx.createRadialGradient(0, 0, orbR * 0.25, 0, 0, outerR);
+    auraGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+    auraGrad.addColorStop(0.35, safeColor);
+    auraGrad.addColorStop(1, 'rgba(15, 11, 28, 0)');
+    ctx.globalAlpha = 0.65 * blinkWarn;
+    ctx.fillStyle = auraGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Partículas orbitando o orbe
+    for (let i = 0; i < 4; i += 1) {
+      const a = age * 2.8 + (i * Math.PI) / 2;
+      const px = Math.cos(a) * (orbR + 10);
+      const py = Math.sin(a) * (orbR + 10) * 0.72;
+      ctx.globalAlpha = 0.85 * blinkWarn;
+      ctx.fillStyle = i % 2 === 0 ? '#ffffff' : safeColor;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Esfera energética principal
+    ctx.globalAlpha = 0.95 * blinkWarn;
+    ctx.fillStyle = safeColor;
+    ctx.beginPath();
+    ctx.arc(0, 0, orbR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Núcleo luminoso interno
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.88 * blinkWarn;
+    ctx.beginPath();
+    ctx.arc(-orbR * 0.18, -orbR * 0.18, orbR * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Anel de contagem regressiva de 20s
+    const ringR = orbR + 7;
+    ctx.globalAlpha = 0.32;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.96 * blinkWarn;
+    ctx.strokeStyle = remaining <= 5 ? '#fca5a5' : safeColor;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ratio);
+    ctx.stroke();
+
+    // Rótulo de tempo restante abaixo do orbe (placa dark-cute com contorno de tinta #070508)
+    const secsLabel = `${Math.ceil(remaining)}s`;
+    ctx.globalAlpha = 0.98;
+    ctx.fillStyle = '#070508';
+    drawChamferedRectPath(ctx, -21, ringR + 8, 42, 18, 4);
+    ctx.fill();
+
+    ctx.fillStyle = '#110b13';
+    drawChamferedRectPath(ctx, -21, ringR + 6, 42, 18, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#070508';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+
+    ctx.strokeStyle = remaining <= 5 ? '#f87171' : safeColor;
+    ctx.lineWidth = 1.3;
+    drawChamferedRectPath(ctx, -20, ringR + 7, 40, 16, 3.5);
+    ctx.stroke();
+
+    ctx.font = '800 11px "Trebuchet MS", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = remaining <= 5 ? '#fca5a5' : '#f4ead5';
+    ctx.fillText(secsLabel, 0, ringR + 15.5);
+
+    ctx.restore();
+
+    // Prompt flutuante quando o jogador estiver dentro do raio de interação (sem emoji)
+    const dist = player ? Math.hypot((player.x ?? 0) - x, (player.y ?? 0) - y) : Infinity;
+    if (dist <= interactRadius) {
+      const canAfford = (evilEnergy ?? 0) >= (orb.cost ?? 0);
+      const mainPrompt = `[E] Virar ${orb.tierName || 'Super Saiyajin'} (${orb.cost ?? 0} EM)`;
+      const subPrompt = canAfford ? '' : 'Energia Maligna insuficiente';
+
+      ctx.save();
+      ctx.font = '800 13px "Trebuchet MS", "Segoe UI", sans-serif';
+      const mainWidth = ctx.measureText(mainPrompt).width;
+      ctx.font = '700 11px "Trebuchet MS", "Segoe UI", sans-serif';
+      const subWidth = subPrompt ? ctx.measureText(subPrompt).width : 0;
+
+      const boxW = Math.max(mainWidth, subWidth) + 28;
+      const boxH = canAfford ? 34 : 50;
+      const clampedX = Math.max(boxW * 0.5 + 12, Math.min(ARENA_WIDTH - boxW * 0.5 - 12, x));
+      const boxY = Math.max(16, y + bobY - orbR - 22 - boxH);
+      const boxLeft = clampedX - boxW * 0.5;
+
+      // Sombra sólida deslocada dark-cute
+      ctx.fillStyle = '#070508';
+      drawChamferedRectPath(ctx, boxLeft, boxY + 3, boxW, boxH, 6);
+      ctx.fill();
+
+      // Placa obsidiana com contorno de tinta #070508 e filete interno temático
+      ctx.fillStyle = '#110b13';
+      drawChamferedRectPath(ctx, boxLeft, boxY, boxW, boxH, 6);
+      ctx.fill();
+
+      ctx.strokeStyle = '#070508';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.strokeStyle = canAfford ? safeColor : '#f87171';
+      ctx.lineWidth = 1.4;
+      drawChamferedRectPath(ctx, boxLeft + 1.5, boxY + 1.5, boxW - 3, boxH - 3, 5);
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '800 13px "Trebuchet MS", "Segoe UI", sans-serif';
+      ctx.fillStyle = canAfford ? '#fde047' : '#fca5a5';
+      ctx.fillText(mainPrompt, clampedX, boxY + (canAfford ? boxH * 0.5 : 16));
+
+      if (!canAfford) {
+        ctx.font = '700 11px "Trebuchet MS", "Segoe UI", sans-serif';
+        ctx.fillStyle = '#e8dcc4';
+        ctx.fillText(subPrompt, clampedX, boxY + 35);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  function renderStageTransition(ctx, stageTransition) {
+    if (!ctx || !stageTransition) return;
+
+    const duration = Math.max(0.1, stageTransition.duration || 3.0);
+    const timer = Math.max(0, stageTransition.timer || 0);
+    const progress = clamp01(timer / duration);
+
+    if (stageTransition.type === 'death') {
+      // Vinheta radial escura + fade escuro progressivo até ~0.86 aos 3.0s
+      const cx = ARENA_WIDTH * 0.5;
+      const cy = ARENA_HEIGHT * 0.5;
+      const vignetteAlpha = clamp01(progress * 1.15) * 0.72;
+      const fadeAlpha = Math.pow(progress, 1.35) * 0.86;
+
+      ctx.save();
+      const vigGrad = ctx.createRadialGradient(cx, cy, ARENA_HEIGHT * (0.36 - progress * 0.16), cx, cy, ARENA_WIDTH * 0.65);
+      vigGrad.addColorStop(0, 'rgba(8, 6, 16, 0)');
+      vigGrad.addColorStop(0.6, `rgba(18, 6, 18, ${(vignetteAlpha * 0.55).toFixed(3)})`);
+      vigGrad.addColorStop(1, `rgba(6, 4, 12, ${vignetteAlpha.toFixed(3)})`);
+      ctx.fillStyle = vigGrad;
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+
+      if (fadeAlpha > 0.005) {
+        ctx.fillStyle = `rgba(6, 4, 12, ${fadeAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (stageTransition.type === 'stage_clear') {
+      const cx = ARENA_WIDTH * 0.5;
+      const cy = ARENA_HEIGHT * 0.5;
+
+      ctx.save();
+
+      // 1. Onda de luz dourada expansiva
+      const waveProgress = clamp01(progress / 0.65);
+      const waveR = 70 + waveProgress * 820;
+      const waveAlpha = (1 - waveProgress) * 0.45;
+      if (waveAlpha > 0.01) {
+        const lightGrad = ctx.createRadialGradient(cx, cy, waveR * 0.25, cx, cy, waveR);
+        lightGrad.addColorStop(0, 'rgba(254, 249, 195, 0)');
+        lightGrad.addColorStop(0.68, `rgba(250, 204, 21, ${waveAlpha.toFixed(3)})`);
+        lightGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = lightGrad;
+        ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      }
+
+      // 2. Confetes / partículas douradas caindo sobre a arena
+      const confettiColors = ['#fde047', '#facc15', '#fef08a', '#38bdf8', '#a78bfa', '#fb923c'];
+      const confettiCount = 48;
+      for (let i = 0; i < confettiCount; i += 1) {
+        const seedX = ((i * 197 + 53) % 1000) / 1000;
+        const speedMult = 0.72 + ((i * 37) % 10) * 0.06;
+        const sway = Math.sin(timer * 3.4 + i * 1.1) * 28;
+        const px = 40 + seedX * (ARENA_WIDTH - 80) + sway;
+        const startY = -((i * 73) % 240) - 20;
+        const py = startY + timer * (190 * speedMult);
+        if (py < -20 || py > ARENA_HEIGHT + 20) continue;
+
+        const rot = timer * (3.2 + (i % 4)) + i;
+        const cw = 7 + (i % 4) * 2;
+        const ch = 4 + (i % 3) * 1.5;
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rot);
+        ctx.globalAlpha = progress > 0.85 ? clamp01((1 - progress) / 0.15) * 0.92 : 0.92;
+        ctx.fillStyle = sanitizeFillColor(confettiColors[i % confettiColors.length]);
+        ctx.fillRect(-cw * 0.5, -ch * 0.5, cw, ch);
+        ctx.restore();
+      }
+
+      // 3. Banner central "FASE CONCLUÍDA!"
+      const enterT = clamp01(progress / 0.14);
+      const bannerScale = 0.82 + 0.18 * (1 - Math.pow(1 - enterT, 3));
+      const bannerAlpha = clamp01(progress / 0.1);
+      const stageId = stageTransition.stageId ?? 1;
+      const stageName = stageTransition.stageName || '';
+      const subtitle = `Fase ${stageId}/10${stageName ? ` — ${stageName}` : ''}`;
+
+      ctx.save();
+      ctx.translate(cx, cy - 16);
+      ctx.scale(bannerScale, bannerScale);
+      ctx.globalAlpha = bannerAlpha;
+
+      ctx.font = '700 18px "Trebuchet MS", "Segoe UI", sans-serif';
+      const subW = ctx.measureText(subtitle).width;
+      const bannerW = Math.max(430, subW + 80);
+      const bannerH = 108;
+
+      ctx.fillStyle = 'rgba(15, 11, 28, 0.88)';
+      drawPillRectPath(ctx, -bannerW * 0.5, -bannerH * 0.5, bannerW, bannerH, 18);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.92)';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.font = '900 36px "Trebuchet MS", "Segoe UI", sans-serif';
+      ctx.strokeStyle = 'rgba(15, 11, 28, 0.95)';
+      ctx.lineWidth = 6;
+      ctx.strokeText('FASE CONCLUÍDA!', 0, -14);
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('FASE CONCLUÍDA!', 0, -14);
+
+      ctx.font = '700 18px "Trebuchet MS", "Segoe UI", sans-serif';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(subtitle, 0, 24);
+
+      ctx.restore();
       ctx.restore();
     }
   }
@@ -335,6 +884,10 @@ export function createEffectsManager() {
     addFloatingText,
     update,
     render,
+    renderPuddles,
+    renderProjectiles,
+    renderSsjOrb,
+    renderStageTransition,
     clear,
   };
 }

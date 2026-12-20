@@ -7,14 +7,42 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
+  ARENA_DEBUG,
   ARENA_HEIGHT,
   ARENA_PADDING,
   ARENA_WIDTH,
   AUDIO_PATHS,
+  BOSS_CONFIG,
+  ELEMENT_KEYS,
+  ELEMENT_METADATA,
+  ELEMENTAL_DEBUFFS,
   PLAYER_BASE,
+  PUDDLE_CONFIG,
+  RANGED_ENEMY_CONFIG,
+  SSJ_MAX_LEVEL,
+  SSJ_ORB_CONFIG,
+  SSJ_TIERS,
+  SSJ_UPGRADE_INFLATION_RATE,
+  STAGE_BASE_ENERGY_DROP,
+  STAT_KEYS,
+  STAT_MAX,
+  STAT_METADATA,
+  STAT_MIN,
   STORAGE_KEY,
+  TIER3_CHARGE_CONFIG,
+  TIER3_ENERGY_BONUS,
+  TRANSITION_DURATION,
+  UPGRADE_COSTS,
+  WEAKNESS_DAMAGE_MULTIPLIER,
+  WEAKNESS_DEBUFF_MULTIPLIER,
   buildMonsterAppearance,
+  computeEnemyStatsForLevel,
   getAllMonsterPartPaths,
+  getElementalChanceForStage,
+  getRangedChanceForStage,
+  getSsjOrbCost,
+  getUpgradeCost,
+  getUpgradeInflationMultiplier,
 } from '../src/config/contract.js';
 import { STAGES } from '../src/config/stages.js';
 import {
@@ -32,7 +60,12 @@ import {
   updatePlayer,
 } from '../src/gameplay/player.js';
 import { resolvePlayerMeleeSwing, updateEnemyStatuses } from '../src/gameplay/combat.js';
-import { spawnEnemy } from '../src/gameplay/enemies.js';
+import {
+  createStageWaveState,
+  spawnEnemy,
+  updateEnemiesAndWaves,
+} from '../src/gameplay/enemies.js';
+import { drawMonster } from '../src/render/monsterRenderer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -101,9 +134,92 @@ async function auditLuckIsolation() {
     `Referências proibidas a luck/sorte encontradas: ${JSON.stringify(violations)}`
   );
 
+  // Verifica equivalência comportamental estrita entre luck=1 e luck=10 (incluindo SSJ 0..5)
+  const appearance = buildMonsterAppearance('red');
+  const allCandyIds = CANDIES.map((c) => c.id);
+  for (let ssj = 0; ssj <= SSJ_MAX_LEVEL; ssj += 1) {
+    const derived1 = computeDerivedPlayerStats({ speed: 4, force: 5, regen: 6, luck: 1 }, allCandyIds, ssj);
+    const derived10 = computeDerivedPlayerStats({ speed: 4, force: 5, regen: 6, luck: 10 }, allCandyIds, ssj);
+    assert.deepEqual(derived1, derived10, `luck=1 vs luck=10 alterou atributos derivados (ssj=${ssj})`);
+
+    const p1 = createPlayer(appearance, { speed: 4, force: 5, regen: 6, luck: 1 }, allCandyIds, { ssjLevel: ssj });
+    const p10 = createPlayer(appearance, { speed: 4, force: 5, regen: 6, luck: 10 }, allCandyIds, { ssjLevel: ssj });
+    assert.equal('luck' in p1.stats, false, 'player.stats não deve conter luck');
+    assert.deepEqual(p1.derived, p10.derived, `createPlayer divergiu para luck=1 vs luck=10 (ssj=${ssj})`);
+
+    syncPlayerWithState(p1, { speed: 5, force: 6, regen: 7, luck: 1 }, allCandyIds, { ssjLevel: ssj });
+    syncPlayerWithState(p10, { speed: 5, force: 6, regen: 7, luck: 10 }, allCandyIds, { ssjLevel: ssj });
+    assert.equal('luck' in p1.stats, false, 'syncPlayerWithState não deve inserir luck em player.stats');
+    assert.deepEqual(p1.derived, p10.derived, `syncPlayerWithState divergiu para luck=1 vs luck=10 (ssj=${ssj})`);
+  }
+
+  // Garante que contrato de SSJ, inflação e transições não referencia luck/sorte
+  assert.equal(/luck|sorte/i.test(getSsjOrbCost.toString()), false, 'getSsjOrbCost não deve referenciar luck');
+  assert.equal(
+    /luck|sorte/i.test(getUpgradeInflationMultiplier.toString()),
+    false,
+    'getUpgradeInflationMultiplier não deve referenciar luck'
+  );
+  assert.equal(/luck|sorte/i.test(getUpgradeCost.toString()), false, 'getUpgradeCost não deve referenciar luck');
+  assert.equal(/luck|sorte/i.test(JSON.stringify(SSJ_TIERS)), false, 'SSJ_TIERS não deve referenciar luck');
+  assert.equal(/luck|sorte/i.test(JSON.stringify(SSJ_ORB_CONFIG)), false, 'SSJ_ORB_CONFIG não deve referenciar luck');
+  assert.equal(SSJ_MAX_LEVEL, 5);
+  assert.equal(TRANSITION_DURATION, 3.0);
+  assert.equal(SSJ_ORB_CONFIG.minStageId, 3);
+  assert.equal(SSJ_ORB_CONFIG.minStageIndex, 2);
+  assert.equal(SSJ_ORB_CONFIG.duration, 20);
+  assert.equal(SSJ_ORB_CONFIG.interactRadius, 76);
+  assert.equal(SSJ_ORB_CONFIG.orbRadius, 20);
+  assert.equal(SSJ_ORB_CONFIG.maxSpawnsPerStage, 2);
+
+  const expectedSsjTiers = {
+    1: { id: 'ssj1', damageMult: 1.15, speedMult: 1.10, attackCooldownMult: 0.88, rangeMult: 1.10, arcMult: 1.10 },
+    2: { id: 'ssj2', damageMult: 1.28, speedMult: 1.16, attackCooldownMult: 0.80, rangeMult: 1.18, arcMult: 1.18 },
+    3: { id: 'ssj3', damageMult: 1.44, speedMult: 1.22, attackCooldownMult: 0.72, rangeMult: 1.26, arcMult: 1.26 },
+    4: { id: 'ssj4', damageMult: 1.62, speedMult: 1.28, attackCooldownMult: 0.64, rangeMult: 1.34, arcMult: 1.34 },
+    5: { id: 'ssj_god', damageMult: 1.80, speedMult: 1.35, attackCooldownMult: 0.55, rangeMult: 1.42, arcMult: 1.42 },
+  };
+  for (const [lvlStr, exp] of Object.entries(expectedSsjTiers)) {
+    const tier = SSJ_TIERS[Number(lvlStr)];
+    assert.ok(tier, `SSJ_TIERS[${lvlStr}] ausente`);
+    for (const [k, v] of Object.entries(exp)) {
+      assert.equal(tier[k], v, `SSJ_TIERS[${lvlStr}].${k} incorreto`);
+    }
+  }
+  for (let sIdx = 0; sIdx < 10; sIdx += 1) {
+    for (let lvl = 1; lvl <= 5; lvl += 1) {
+      assert.equal(
+        getSsjOrbCost(sIdx, lvl),
+        Math.round((75 + sIdx * 22) * (1 + (lvl - 1) * 0.25)),
+        `getSsjOrbCost(${sIdx}, ${lvl}) incorreto`
+      );
+    }
+  }
+
+  for (const elem of ELEMENT_KEYS) {
+    for (const weakness of [null, elem]) {
+      const p1 = createPlayer(appearance, { speed: 3, force: 3, regen: 3, luck: 1 }, ['candy_shell'], {
+        weaknessElement: weakness,
+      });
+      const p10 = createPlayer(appearance, { speed: 3, force: 3, regen: 3, luck: 10 }, ['candy_shell'], {
+        weaknessElement: weakness,
+      });
+      const out1 = {};
+      const out10 = {};
+      const d1 = applyDamageToPlayer(p1, 20, { element: elem, stageNumber: 5, out: out1 });
+      const d10 = applyDamageToPlayer(p10, 20, { element: elem, stageNumber: 5, out: out10 });
+      assert.equal(d1, d10, `luck alterou dano elemental (${elem})`);
+      assert.deepEqual(out1, out10, `luck alterou metadados elementais (${elem})`);
+      assert.equal(p1.burnTimer, p10.burnTimer);
+      assert.equal(p1.slowTimer, p10.slowTimer);
+      assert.equal(p1.poisonTimer, p10.poisonTimer);
+      assert.equal(p1.lightningFlashTimer, p10.lightningFlashTimer);
+    }
+  }
+
   recordCheck(
     '1. Auditoria de Sorte (luck)',
-    `0 ocorrências de luck/sorte nos ${targetFiles.length} módulos protegidos`
+    `0 ocorrências de luck/sorte nos ${targetFiles.length} módulos protegidos; luck=1 vs luck=10 idêntico em derivados (SSJ 0..5), dano/debuffs elementais e contrato SSJ/transições OK`
   );
 }
 
@@ -171,9 +287,60 @@ function auditLevels() {
     assert.ok(idx === 0 || idx === 1 || idx === 2);
   }
 
+  // v2: Escala de HP e status dos inimigos por nível e fase
+  for (let stageNumber = 1; stageNumber <= 10; stageNumber += 1) {
+    for (const lvl of [1, 15, 50, 100]) {
+      const stats = computeEnemyStatsForLevel(lvl, stageNumber);
+      const expectedHp = Math.round((18 + lvl * 2.4) * (1 + 0.10 * stageNumber));
+      assert.equal(
+        stats.hp,
+        expectedHp,
+        `HP incorreto para L=${lvl}, Fase=${stageNumber}: esperado ${expectedHp}, obtido ${stats.hp}`
+      );
+      assert.equal(stats.evilEnergyDrop, STAGE_BASE_ENERGY_DROP[stageNumber - 1]);
+    }
+  }
+  assert.deepEqual(
+    computeEnemyStatsForLevel(25),
+    computeEnemyStatsForLevel(25, 1),
+    'computeEnemyStatsForLevel(L) com 1 argumento deve manter default stageNumber=1'
+  );
+
+  // v2: Decaimento estrito de Energia Maligna por fase + bônus Tier 3 + Chefe
+  assert.deepEqual(STAGE_BASE_ENERGY_DROP, [15, 13, 11, 9, 7, 6, 5, 4, 3, 2]);
+  assert.equal(TIER3_ENERGY_BONUS, 1);
+
+  const s1t1 = spawnEnemy({ tierIndex: 0, level: 10, stageConfig: STAGES[0], isRanged: false, element: null });
+  const s1t3 = spawnEnemy({ tierIndex: 2, level: 20, stageConfig: STAGES[0], isRanged: false, element: null });
+  const s10boss = spawnEnemy({ tierIndex: 2, level: 100, stageConfig: STAGES[9], isBoss: true });
+  assert.equal(s1t1.evilEnergyDrop, 15);
+  assert.equal(s1t3.evilEnergyDrop, 16);
+  assert.equal(s10boss.evilEnergyDrop, 10);
+
+  // Simulação determinística do acumulado de energia nas Fases 1..9 (meta ~3.400..3.800)
+  let seed = 1337;
+  const detRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let cumulativeEnergy1to9 = 0;
+  for (let stageIdx = 0; stageIdx < 9; stageIdx += 1) {
+    const total = STAGES[stageIdx].totalEnemies;
+    const baseDrop = STAGE_BASE_ENERGY_DROP[stageIdx];
+    for (let i = 0; i < total; i += 1) {
+      const progress = total > 1 ? i / (total - 1) : 0;
+      const tier = pickTierIndexForProgress(progress, detRng);
+      cumulativeEnergy1to9 += baseDrop + (tier === 2 ? TIER3_ENERGY_BONUS : 0);
+    }
+  }
+  assert.ok(
+    cumulativeEnergy1to9 >= 3400 && cumulativeEnergy1to9 <= 3800,
+    `Energia acumulada Fases 1–9 fora da faixa [3400, 3800]: ${cumulativeEnergy1to9}`
+  );
+
   recordCheck(
-    '2. Auditoria de Níveis (levels.js)',
-    `100 runs x 10 fases OK (Fase 1 base observado [${minStage1Base}, ${maxStage1Base}], teto máximo ${maxTierSeen}/100, 3 tiers estritos)`
+    '2. Auditoria de Níveis e Economia v2 (levels.js / contract.js)',
+    `100 runs x 10 fases OK (Fase 1 [${minStage1Base}, ${maxStage1Base}], teto ${maxTierSeen}/100); HP +10%/fase OK; Energia Fases 1–9 = ${cumulativeEnergy1to9}`
   );
 }
 
@@ -201,6 +368,32 @@ function auditCandiesAndScaling() {
     assert.ok(CANDY_MAP[id], `Bala ausente em CANDY_MAP: ${id}`);
     assert.equal(getCandyById(id)?.id, id);
   }
+
+  const expectedWeaknessByCandy = {
+    candy_titan: 'lightning',
+    candy_swift: 'ice',
+    candy_reach: 'fire',
+    candy_phantom: 'lightning',
+    candy_shell: 'poison',
+    candy_ember: 'ice',
+    candy_volt: 'poison',
+    candy_vamp: 'fire',
+    candy_quake: 'poison',
+    candy_frost: 'fire',
+  };
+  for (const [id, expectedElem] of Object.entries(expectedWeaknessByCandy)) {
+    assert.equal(
+      getCandyById(id)?.weaknessElement,
+      expectedElem,
+      `Fraqueza incorreta para ${id}`
+    );
+  }
+
+  assert.equal(PLAYER_BASE.baseRegen, 0.4);
+  assert.equal(PLAYER_BASE.regenPerLevel, 0.55);
+  assert.ok(
+    Math.abs(computeDerivedPlayerStats({ speed: 1, force: 1, regen: 10 }, []).regenPerSec - 5.35) < 1e-9
+  );
 
   // 100 runs sorteando 10 balas sequenciais sem duplicação
   for (let run = 0; run < 100; run += 1) {
@@ -267,10 +460,13 @@ function auditCandiesAndScaling() {
   assert.ok(phantomHigh.dashCooldown < phantomLow.dashCooldown, 'candy_phantom deve escalar com speed');
   assertLuckInvariant({ speed: 8, force: 1, regen: 1 }, ['candy_phantom']);
 
-  // 5) candy_shell (regen)
+  // 5) candy_shell (regen, teto 30%)
   const shellLow = computeDerivedPlayerStats({ speed: 1, force: 1, regen: 1 }, ['candy_shell']);
   const shellHigh = computeDerivedPlayerStats({ speed: 1, force: 1, regen: 9 }, ['candy_shell']);
-  assert.ok(shellLow.damageReduction > 0 && shellHigh.damageReduction > shellLow.damageReduction);
+  const shellMax = computeDerivedPlayerStats({ speed: 1, force: 1, regen: 10 }, ['candy_shell']);
+  assert.ok(Math.abs(shellLow.damageReduction - 0.082) < 1e-9);
+  assert.ok(Math.abs(shellHigh.damageReduction - 0.258) < 1e-9);
+  assert.ok(Math.abs(shellMax.damageReduction - 0.28) < 1e-9 && shellMax.damageReduction <= 0.30);
   const shellPlayer = createPlayer(appearance, { speed: 1, force: 1, regen: 9 }, ['candy_shell']);
   const dealt = applyDamageToPlayer(shellPlayer, 100);
   assert.equal(dealt, Math.round(100 * (1 - shellHigh.damageReduction)));
@@ -335,9 +531,9 @@ function auditCandiesAndScaling() {
   const vm1 = resolvePlayerMeleeSwing(vampP1, swingSpec, vampEnemies());
   const vm10 = resolvePlayerMeleeSwing(vampP10, swingSpec, vampEnemies());
   const vmR = resolvePlayerMeleeSwing(vampPRegen, swingSpec, vampEnemies());
-  assert.equal(vm1.healedAmount, 3 * (2 + 2 * 1.1));
+  assert.ok(Math.abs(vm1.healedAmount - 3 * (1.2 + 2 * 0.65)) < 1e-9);
   assert.equal(vm1.healedAmount, vm10.healedAmount);
-  assert.equal(vmR.healedAmount, 3 * (2 + 9 * 1.1));
+  assert.ok(Math.abs(vmR.healedAmount - 3 * (1.2 + 9 * 0.65)) < 1e-9);
   assert.ok(vmR.healedAmount > vm1.healedAmount);
 
   // 9) candy_quake (force, a cada 3º golpe)
@@ -387,9 +583,473 @@ function auditCandiesAndScaling() {
       dashPlayer.y <= ARENA_HEIGHT - ARENA_PADDING
   );
 
+  // --- v2: Fraqueza elemental (1.6x dano, 1.5x debuff) e DOT/Regen nos 4 elementos ---
+  assert.equal(WEAKNESS_DAMAGE_MULTIPLIER, 1.6);
+  assert.equal(WEAKNESS_DEBUFF_MULTIPLIER, 1.5);
+
+  const stageNum = 5;
+  // Fire: normal vs weakness + DOT tick
+  const fireNormP = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_titan']); // weakness: lightning
+  const fireWeakP = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_reach']); // weakness: fire
+  assert.equal(applyDamageToPlayer(fireNormP, 20, { element: 'fire', stageNumber: stageNum }), 20);
+  assert.equal(applyDamageToPlayer(fireWeakP, 20, { element: 'fire', stageNumber: stageNum }), 32);
+  assert.equal(fireNormP.burnTimer, ELEMENTAL_DEBUFFS.fire.duration);
+  assert.equal(fireWeakP.burnTimer, ELEMENTAL_DEBUFFS.fire.duration * 1.5);
+  assert.ok(Math.abs(fireWeakP.burnDps - fireNormP.burnDps * 1.5) < 1e-9);
+  const fireHpBeforeDot = fireWeakP.hp;
+  const fireStep = updatePlayer(fireWeakP, { moveX: 0, moveY: 0, attackPressed: false, attackDown: false, dashPressed: false }, 0.5);
+  assert.ok(fireStep.burnTickDamage > 0 && fireWeakP.hp < fireHpBeforeDot);
+
+  // Ice: normal vs weakness + slow
+  const iceNormP = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_titan']);
+  const iceWeakP = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_swift']); // weakness: ice
+  assert.equal(applyDamageToPlayer(iceNormP, 20, { element: 'ice', stageNumber: stageNum }), 20);
+  assert.equal(applyDamageToPlayer(iceWeakP, 20, { element: 'ice', stageNumber: stageNum }), 32);
+  assert.equal(iceNormP.slowTimer, ELEMENTAL_DEBUFFS.ice.duration);
+  assert.equal(iceWeakP.slowTimer, ELEMENTAL_DEBUFFS.ice.duration * 1.5);
+  assert.ok(Math.abs(iceNormP.slowFactor - (1 - 0.28)) < 1e-9);
+  assert.ok(Math.abs(iceWeakP.slowFactor - (1 - 0.28 * 1.5)) < 1e-9);
+
+  // Lightning: +20% normal vs 1.6x * +30% weakness
+  const lightNormP = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_reach']);
+  const lightWeakP = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_titan']); // weakness: lightning
+  assert.equal(applyDamageToPlayer(lightNormP, 20, { element: 'lightning', stageNumber: stageNum }), Math.round(20 * 1.2));
+  assert.equal(applyDamageToPlayer(lightWeakP, 20, { element: 'lightning', stageNumber: stageNum }), Math.round(20 * 1.6 * 1.3));
+  assert.ok(Math.abs(lightNormP.lightningFlashTimer - 0.20) < 1e-9);
+  assert.ok(Math.abs(lightWeakP.lightningFlashTimer - 0.30) < 1e-9);
+
+  // Poison: 1.6x damage, 1.5x duration/DPS, DOT tick + 50% regen cut
+  const poisonNormP = createPlayer(appearance, { speed: 1, force: 1, regen: 10 }, ['candy_titan']);
+  const poisonWeakP = createPlayer(appearance, { speed: 1, force: 1, regen: 10 }, ['candy_shell']); // weakness: poison
+  // candy_shell tem redução de 28% no regen=10; testemos também player sem candy_shell com weaknessElement='poison'
+  const poisonWeakRawP = createPlayer(appearance, { speed: 1, force: 1, regen: 10 }, ['candy_titan'], { weaknessElement: 'poison' });
+  assert.equal(applyDamageToPlayer(poisonNormP, 20, { element: 'poison', stageNumber: stageNum }), 20);
+  assert.equal(applyDamageToPlayer(poisonWeakRawP, 20, { element: 'poison', stageNumber: stageNum }), 32);
+  assert.equal(poisonNormP.poisonTimer, ELEMENTAL_DEBUFFS.poison.duration);
+  assert.equal(poisonWeakRawP.poisonTimer, ELEMENTAL_DEBUFFS.poison.duration * 1.5);
+  assert.ok(Math.abs(poisonWeakRawP.poisonDps - poisonNormP.poisonDps * 1.5) < 1e-9);
+  const poisonStep = updatePlayer(poisonWeakRawP, { moveX: 0, moveY: 0, attackPressed: false, attackDown: false, dashPressed: false }, 0.5);
+  assert.ok(poisonStep.poisonTickDamage > 0);
+  // Verifica corte de 50% na regeneração durante veneno
+  const regenClean = createPlayer(appearance, { speed: 1, force: 1, regen: 10 }, []);
+  const regenPoison = createPlayer(appearance, { speed: 1, force: 1, regen: 10 }, []);
+  regenClean.hp = 50;
+  regenPoison.hp = 50;
+  regenPoison.poisonTimer = 2.0;
+  regenPoison.poisonDps = 0;
+  updatePlayer(regenClean, { moveX: 0, moveY: 0, attackPressed: false, attackDown: false, dashPressed: false }, 1.0);
+  updatePlayer(regenPoison, { moveX: 0, moveY: 0, attackPressed: false, attackDown: false, dashPressed: false }, 1.0);
+  assert.ok(Math.abs((regenClean.hp - 50) - 5.35) < 1e-6);
+  assert.ok(Math.abs((regenPoison.hp - 50) - 5.35 * 0.5) < 1e-6, 'Veneno deve cortar regeneração passiva em 50%');
+
+  // --- v2: Ranged (Fase 2+), Investida Tier 3, Poças (Fase 5+) e Chefe Fase 2 (Fase 10) ---
+  assert.equal(getRangedChanceForStage(0), 0);
+  assert.ok(getRangedChanceForStage(1) > 0 && getRangedChanceForStage(9) === 0.35);
+  assert.equal(getElementalChanceForStage(0), 0.15);
+  assert.equal(getElementalChanceForStage(9), 0.55);
+
+  // Ranged AI & projétil
+  const rangedWave = createStageWaveState(STAGES[1], [11, 16, 21]);
+  rangedWave.spawnedCount = rangedWave.totalToSpawn;
+  const rangedPlayer = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_reach']);
+  const rangedEnemy = spawnEnemy({
+    tierIndex: 0,
+    level: 11,
+    stageConfig: STAGES[1],
+    isRanged: true,
+    element: 'fire',
+    x: 340,
+    y: 360,
+  });
+  rangedEnemy.rangedState.cooldownTimer = 0;
+  const rStep1 = updateEnemiesAndWaves(rangedWave, [rangedEnemy], rangedPlayer, STAGES[1], 0.05);
+  assert.equal(rangedEnemy.rangedState.phase, 'windup');
+  assert.equal(rStep1.projectiles.length, 0);
+  const rStep2 = updateEnemiesAndWaves(rangedWave, [rangedEnemy], rangedPlayer, STAGES[1], RANGED_ENEMY_CONFIG.windupDuration + 0.05);
+  assert.equal(rangedEnemy.rangedState.phase, 'move');
+  assert.equal(rStep2.rangedShots.length, 1);
+  assert.equal(rStep2.projectiles.length, 1);
+  assert.equal(rStep2.projectiles[0].element, 'fire');
+
+  // Tier 3 melee charge state machine
+  const t3Wave = createStageWaveState(STAGES[2], [21, 26, 31]);
+  t3Wave.spawnedCount = t3Wave.totalToSpawn;
+  const t3Player = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_titan']);
+  const t3Enemy = spawnEnemy({
+    tierIndex: 2,
+    level: 31,
+    stageConfig: STAGES[2],
+    isRanged: false,
+    element: null,
+    x: t3Player.x - 200,
+    y: t3Player.y,
+  });
+  t3Enemy.chargeState.cooldownTimer = 0;
+  updateEnemiesAndWaves(t3Wave, [t3Enemy], t3Player, STAGES[2], 0.05);
+  assert.equal(t3Enemy.chargeState.phase, 'windup');
+  const t3ChargeOut = updateEnemiesAndWaves(t3Wave, [t3Enemy], t3Player, STAGES[2], TIER3_CHARGE_CONFIG.windupDuration + 0.02);
+  assert.equal(t3Enemy.chargeState.phase, 'charging');
+  assert.equal(t3ChargeOut.tier3Charges.length, 1);
+  updateEnemiesAndWaves(t3Wave, [t3Enemy], t3Player, STAGES[2], TIER3_CHARGE_CONFIG.chargeDuration + 0.05);
+  assert.equal(t3Enemy.chargeState.phase, 'ready');
+  assert.ok(t3Enemy.chargeState.cooldownTimer > 4.0);
+
+  // Poças elementais na Fase 5+ (morte elemental e projétil no maxRange), ausentes na Fase 1
+  const s1Wave = createStageWaveState(STAGES[0], [1, 6, 11]);
+  s1Wave.spawnedCount = s1Wave.totalToSpawn;
+  const deadS1 = spawnEnemy({ tierIndex: 0, level: 5, stageConfig: STAGES[0], isRanged: false, element: 'fire', x: 300, y: 300 });
+  deadS1.hp = 0;
+  updateEnemiesAndWaves(s1Wave, [deadS1], rangedPlayer, STAGES[0], 0.05);
+  assert.equal(s1Wave.puddles.length, 0, 'Fase 1 não deve gerar poças elementais');
+
+  const s5Wave = createStageWaveState(STAGES[4], [41, 46, 51]);
+  s5Wave.spawnedCount = s5Wave.totalToSpawn;
+  const s5Player = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_reach']); // weakness: fire
+  const deadS5 = spawnEnemy({ tierIndex: 0, level: 41, stageConfig: STAGES[4], isRanged: false, element: 'fire', x: s5Player.x, y: s5Player.y });
+  deadS5.hp = 0;
+  s5Wave.projectiles.push({
+    x: 200,
+    y: 200,
+    vx: 100,
+    vy: 0,
+    speed: 100,
+    radius: 8,
+    damage: 10,
+    element: 'ice',
+    traveled: 539,
+    maxRange: 540,
+    isBossShot: false,
+  });
+  const s5Out = updateEnemiesAndWaves(s5Wave, [deadS5], s5Player, STAGES[4], 0.05);
+  assert.equal(s5Wave.puddles.length, 2, 'Fase 5+ deve criar poça na morte elemental e no maxRange de projétil');
+  assert.ok(s5Out.weaknessHits.length >= 1, 'Pisar na poça de fraqueza deve registrar weaknessHits');
+  assert.ok(s5Player.burnTimer > 0);
+
+  // Fase 10 Chefe Fase 2 (<= 50% HP -> Fúria + anel de 8 projéteis elementais)
+  const s10Wave = createStageWaveState(STAGES[9], [90, 95, 100]);
+  s10Wave.spawnedCount = s10Wave.totalToSpawn;
+  s10Wave.bossSpawned = true;
+  const s10Player = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, ['candy_titan']); // weakness: lightning
+  s10Player.x = 200;
+  s10Player.y = 550;
+  const boss = spawnEnemy({ tierIndex: 2, level: 100, stageConfig: STAGES[9], isBoss: true, x: 640, y: 260 });
+  boss.hp = Math.floor(boss.maxHp * 0.5);
+  const bEnrage = updateEnemiesAndWaves(s10Wave, [boss], s10Player, STAGES[9], 0.05);
+  assert.equal(boss.bossState.isEnraged, true);
+  assert.ok(bEnrage.bossEnragedEvent !== null);
+  assert.equal(boss.moveSpeed, Math.round(BOSS_CONFIG.moveSpeed * BOSS_CONFIG.enrageSpeedMultiplier));
+  const bRing = updateEnemiesAndWaves(s10Wave, [boss], s10Player, STAGES[9], 0.85);
+  assert.ok(bRing.bossRingEvent && bRing.bossRingEvent.count === 8);
+  const bossShots = s10Wave.projectiles.filter((p) => p.isBossShot);
+  assert.equal(bossShots.length, 8);
+  assert.ok(
+    bossShots.some((p) => p.element === s10Player.weaknessElement),
+    'Anel do chefe deve incluir a fraqueza elemental do jogador'
+  );
+
+  // --- v3: Multiplicadores SSJ 1..5 em computeDerivedPlayerStats ---
+  const baseSsj = computeDerivedPlayerStats({ speed: 3, force: 4, regen: 2 }, ['candy_reach'], 0);
+  let prevSsj = baseSsj;
+  for (let lvl = 1; lvl <= SSJ_MAX_LEVEL; lvl += 1) {
+    const tier = SSJ_TIERS[lvl];
+    const cur = computeDerivedPlayerStats({ speed: 3, force: 4, regen: 2 }, ['candy_reach'], lvl);
+    assert.ok(Math.abs(cur.moveSpeed - baseSsj.moveSpeed * tier.speedMult) < 1e-9);
+    assert.equal(cur.attackDamage, Math.round(baseSsj.attackDamage * tier.damageMult));
+    assert.ok(Math.abs(cur.attackCooldown - Math.max(0.11, baseSsj.attackCooldown * tier.attackCooldownMult)) < 1e-9);
+    assert.equal(cur.attackRange, Math.round(baseSsj.attackRange * tier.rangeMult));
+    assert.equal(cur.attackArcDeg, Math.round(baseSsj.attackArcDeg * tier.arcMult));
+    assert.ok(cur.attackDamage > prevSsj.attackDamage, `SSJ ${lvl} deve aumentar dano`);
+    assert.ok(cur.moveSpeed > prevSsj.moveSpeed, `SSJ ${lvl} deve aumentar velocidade`);
+    assert.ok(cur.attackCooldown < prevSsj.attackCooldown, `SSJ ${lvl} deve reduzir cooldown`);
+    assert.ok(cur.attackRange > prevSsj.attackRange, `SSJ ${lvl} deve aumentar alcance`);
+    assert.ok(cur.attackArcDeg > prevSsj.attackArcDeg, `SSJ ${lvl} deve aumentar arco`);
+    prevSsj = cur;
+  }
+
+  // --- v3 Regressão: drawMonster preserva globalAlpha em deathAnimProgress=0.85 e invulnTimer=0.05 para SSJ 1..5 ---
+  function runMonsterAlphaRegression(entity, maxAllowedAlpha, label) {
+    const alphaStack = [];
+    let drawCount = 0;
+    let entityPassStarted = false;
+    const mockCtx = {
+      globalAlpha: 1,
+      fillStyle: '#000000',
+      strokeStyle: '#000000',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      globalCompositeOperation: 'source-over',
+      save() {
+        alphaStack.push(this.globalAlpha);
+      },
+      restore() {
+        if (alphaStack.length > 0) {
+          this.globalAlpha = alphaStack.pop();
+        }
+      },
+      translate(tx, ty) {
+        if (Math.abs(tx - entity.x) < 1e-6 && Math.abs(ty - entity.y) < 1e-6) {
+          entityPassStarted = true;
+        }
+      },
+      rotate() {},
+      scale() {},
+      setLineDash() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      bezierCurveTo() {},
+      arc() {},
+      ellipse() {},
+      createRadialGradient() {
+        return { addColorStop() {} };
+      },
+      createLinearGradient() {
+        return { addColorStop() {} };
+      },
+      _checkAlpha(op) {
+        if (!entityPassStarted) return;
+        drawCount += 1;
+        assert.ok(
+          this.globalAlpha <= maxAllowedAlpha + 1e-6,
+          `${label}: globalAlpha (${this.globalAlpha}) excedeu ${maxAllowedAlpha} em ${op}`
+        );
+      },
+      fill() {
+        this._checkAlpha('fill');
+      },
+      stroke() {
+        this._checkAlpha('stroke');
+      },
+      fillRect() {
+        this._checkAlpha('fillRect');
+      },
+      drawImage() {
+        this._checkAlpha('drawImage');
+      },
+    };
+    drawMonster(mockCtx, entity, { showHpBar: false });
+    assert.ok(drawCount > 5, `${label}: poucos comandos de desenho observados (${drawCount})`);
+  }
+
+  const expectedDeathAlpha = Math.max(0, 1 - Math.pow(0.85, 1.35));
+  assert.ok(expectedDeathAlpha < 0.25);
+  for (let ssj = 1; ssj <= SSJ_MAX_LEVEL; ssj += 1) {
+    const dyingEnt = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, [], { ssjLevel: ssj });
+    dyingEnt.deathAnimProgress = 0.85;
+    runMonsterAlphaRegression(dyingEnt, expectedDeathAlpha, `deathAnimProgress=0.85 ssj=${ssj}`);
+
+    const invulnEnt = createPlayer(appearance, { speed: 1, force: 1, regen: 1 }, [], { ssjLevel: ssj });
+    invulnEnt.invulnTimer = 0.05;
+    runMonsterAlphaRegression(invulnEnt, 0.45, `invulnTimer=0.05 ssj=${ssj}`);
+  }
+
   recordCheck(
-    '3. Auditoria das 10 Balas',
-    '10 IDs únicos, 100 runs x 10 sorteios sem repetição, todas as 10 balas testadas mecanicamente (luck 1 vs 10 idêntico)'
+    '3. Auditoria das 10 Balas, Fraqueza Elemental e Mecânicas v2/v3',
+    '10 IDs/fraquezas únicos, 100 runs sem repetição, 1.6x dano / 1.5x debuff (4 elementos + corte 50% regen), ranged, investida Tier 3, poças Fase 5+, Chefe Fase 2, multiplicadores SSJ 1..5 e regressão alpha SSJ OK'
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 3b. Auditoria v4 — Contratos, Inflação SSJ +10%, 10 Biomas, Node Safe & Zero Emojis
+// ---------------------------------------------------------------------------
+async function auditV4ContractsAndThemes() {
+  // 1) Flags e constantes v4
+  assert.equal(ARENA_DEBUG.showGrid, false, 'ARENA_DEBUG.showGrid deve ser false por padrão');
+  assert.equal(SSJ_ORB_CONFIG.minStageId, 3, 'SSJ_ORB_CONFIG.minStageId deve ser 3');
+  assert.equal(SSJ_ORB_CONFIG.minStageIndex, 2, 'SSJ_ORB_CONFIG.minStageIndex deve ser 2');
+  assert.equal(SSJ_UPGRADE_INFLATION_RATE, 0.10, 'SSJ_UPGRADE_INFLATION_RATE deve ser 0.10');
+
+  // 2) Fórmulas de inflação composta (+10% por transformação SSJ) e getSsjOrbCost inalterado
+  assert.equal(getUpgradeInflationMultiplier(), 1);
+  assert.equal(getUpgradeInflationMultiplier(0), 1);
+  assert.equal(getUpgradeInflationMultiplier(-3), 1);
+
+  for (let n = 0; n <= 5; n += 1) {
+    const mult = getUpgradeInflationMultiplier(n);
+    const expectedMult = Math.pow(1.1, n);
+    assert.ok(
+      Math.abs(mult - expectedMult) < 1e-12,
+      `getUpgradeInflationMultiplier(${n}) = ${mult}, esperado ${expectedMult}`
+    );
+
+    for (let lvl = STAT_MIN; lvl < STAT_MAX; lvl += 1) {
+      const expectedCost = Math.round(UPGRADE_COSTS[lvl - 1] * Math.pow(1.1, n));
+      assert.equal(
+        getUpgradeCost(lvl, n),
+        expectedCost,
+        `getUpgradeCost(${lvl}, ${n}) incorreto: esperado ${expectedCost}, obtido ${getUpgradeCost(lvl, n)}`
+      );
+      if (n === 0) {
+        assert.equal(getUpgradeCost(lvl), UPGRADE_COSTS[lvl - 1], `getUpgradeCost(${lvl}) retrocompatível`);
+      }
+    }
+    assert.equal(getUpgradeCost(STAT_MAX, n), null, `getUpgradeCost(10, ${n}) deve retornar null`);
+    assert.equal(getUpgradeCost(0, n), null, `getUpgradeCost(0, ${n}) deve retornar null`);
+  }
+
+  // Spot-checks exatos da especificação (N=0..5)
+  assert.deepEqual(
+    Array.from({ length: 9 }, (_, i) => getUpgradeCost(i + 1, 0)),
+    [25, 37, 55, 81, 120, 178, 263, 389, 576]
+  );
+  assert.equal(getUpgradeCost(1, 1), 28);
+  assert.equal(getUpgradeCost(5, 1), 132);
+  assert.equal(getUpgradeCost(9, 1), 634);
+  assert.equal(getUpgradeCost(1, 2), 30);
+  assert.equal(getUpgradeCost(5, 2), 145);
+  assert.equal(getUpgradeCost(9, 2), 697);
+  assert.equal(getUpgradeCost(1, 3), 33);
+  assert.equal(getUpgradeCost(5, 3), 160);
+  assert.equal(getUpgradeCost(9, 3), 767);
+  assert.equal(getUpgradeCost(1, 4), 37);
+  assert.equal(getUpgradeCost(5, 4), 176);
+  assert.equal(getUpgradeCost(9, 4), 843);
+  assert.equal(getUpgradeCost(1, 5), 40);
+  assert.equal(getUpgradeCost(5, 5), 193);
+  assert.equal(getUpgradeCost(9, 5), 928);
+
+  // 3) Metadados sem emojis literais (chaves SVG unificadas)
+  const emojiRegex = /\p{Extended_Pictographic}/gu;
+  for (const key of STAT_KEYS) {
+    const meta = STAT_METADATA[key];
+    assert.ok(meta, `STAT_METADATA.${key} ausente`);
+    assert.equal(meta.icon, key, `STAT_METADATA.${key}.icon deve ser '${key}'`);
+    assert.equal(emojiRegex.test(JSON.stringify(meta)), false, `Emoji encontrado em STAT_METADATA.${key}`);
+  }
+  for (const key of ELEMENT_KEYS) {
+    const meta = ELEMENT_METADATA[key];
+    assert.ok(meta, `ELEMENT_METADATA.${key} ausente`);
+    assert.equal(meta.icon, key, `ELEMENT_METADATA.${key}.icon deve ser '${key}'`);
+    assert.equal(emojiRegex.test(JSON.stringify(meta)), false, `Emoji encontrado em ELEMENT_METADATA.${key}`);
+  }
+
+  // 4) Schema StageTheme completo nas 10 fases
+  const expectedPatterns = [
+    'moss',
+    'forest_roots',
+    'mist_stone',
+    'sand_dunes',
+    'temple_tiles',
+    'ash_cracks',
+    'ice_plates',
+    'dark_bark',
+    'citadel_brick',
+    'obsidian_throne',
+  ];
+  assert.equal(STAGES.length, 10, 'Devem existir exatamente 10 fases');
+  const seenPatterns = new Set();
+  for (let i = 0; i < STAGES.length; i += 1) {
+    const stage = STAGES[i];
+    const theme = stage.theme;
+    assert.ok(theme && typeof theme === 'object', `Fase ${stage.id} sem bloco theme`);
+    for (const field of [
+      'outerBg',
+      'floorBase',
+      'floorAccent',
+      'floorDecal',
+      'floorPattern',
+      'inkBorder',
+      'rimColor',
+      'propTint',
+      'centerMotif',
+    ]) {
+      assert.ok(
+        typeof theme[field] === 'string' && theme[field].trim().length > 0,
+        `Fase ${stage.id} theme.${field} inválido`
+      );
+    }
+    assert.equal(theme.floorPattern, expectedPatterns[i], `Fase ${stage.id} floorPattern inesperado`);
+    assert.equal(theme.inkBorder, '#070508', `Fase ${stage.id} theme.inkBorder deve ser #070508`);
+    seenPatterns.add(theme.floorPattern);
+
+    assert.ok(theme.particles && typeof theme.particles === 'object', `Fase ${stage.id} theme.particles ausente`);
+    assert.ok(typeof theme.particles.type === 'string' && theme.particles.type.length > 0);
+    assert.ok(typeof theme.particles.color === 'string' && theme.particles.color.length > 0);
+    assert.ok(
+      Number.isInteger(theme.particles.count) && theme.particles.count >= 18 && theme.particles.count <= 32,
+      `Fase ${stage.id} particles.count (${theme.particles.count}) fora de [18, 32]`
+    );
+    assert.ok(typeof theme.particles.speed === 'number' && theme.particles.speed > 0);
+
+    assert.ok(theme.vignette && typeof theme.vignette === 'object', `Fase ${stage.id} theme.vignette ausente`);
+    assert.ok(typeof theme.vignette.color === 'string' && theme.vignette.color.length > 0);
+    assert.ok(
+      typeof theme.vignette.strength === 'number' &&
+        theme.vignette.strength >= 0.25 &&
+        theme.vignette.strength <= 0.75,
+      `Fase ${stage.id} vignette.strength (${theme.vignette.strength}) fora de [0.25, 0.75]`
+    );
+  }
+  assert.equal(seenPatterns.size, 10, 'Todos os 10 floorPatterns devem ser distintos');
+
+  // 5) Importação segura de src/render/arenaThemes.js em Node (sem DOM)
+  const arenaThemes = await import('../src/render/arenaThemes.js');
+  assert.equal(typeof arenaThemes.createBiomePrng, 'function');
+  assert.equal(typeof arenaThemes.getStageFloorCanvas, 'function');
+  assert.equal(typeof arenaThemes.createAmbientParticles, 'function');
+  assert.equal(typeof arenaThemes.drawArenaParticles, 'function');
+  assert.equal(typeof arenaThemes.clearStageFloorCache, 'function');
+
+  const prng1A = arenaThemes.createBiomePrng(1);
+  const prng1B = arenaThemes.createBiomePrng(1);
+  const prng2 = arenaThemes.createBiomePrng(2);
+  const seq1A = Array.from({ length: 8 }, () => prng1A());
+  const seq1B = Array.from({ length: 8 }, () => prng1B());
+  const seq2 = Array.from({ length: 8 }, () => prng2());
+  assert.deepEqual(seq1A, seq1B, 'createBiomePrng deve ser determinístico para o mesmo seed');
+  assert.notDeepEqual(seq1A, seq2, 'createBiomePrng deve variar entre seeds distintos');
+  for (const val of seq1A) {
+    assert.ok(typeof val === 'number' && val >= 0 && val < 1, `PRNG fora de [0, 1): ${val}`);
+  }
+
+  for (const stage of STAGES) {
+    const pool = arenaThemes.createAmbientParticles(stage);
+    assert.equal(pool.stageId, stage.id);
+    assert.equal(pool.lastTimeSec, null);
+    assert.equal(Array.isArray(pool.particles), true);
+    assert.equal(
+      pool.particles.length,
+      stage.theme.particles.count,
+      `createAmbientParticles(${stage.id}) contagem divergente`
+    );
+  }
+  assert.equal(arenaThemes.getStageFloorCanvas(STAGES[0]), null, 'Sem DOM, getStageFloorCanvas deve retornar null');
+  arenaThemes.clearStageFloorCache();
+
+  // 6) Varredura zero emojis Unicode pictográficos em HTML/config/main/render/ui (exceto candies.js intocado)
+  const renderFiles = (await listFilesRecursive(path.join(ROOT_DIR, 'src/render'))).filter((f) => f.endsWith('.js'));
+  const uiFiles = (await listFilesRecursive(path.join(ROOT_DIR, 'src/ui'))).filter((f) => f.endsWith('.js'));
+  const scanFiles = [
+    path.join(ROOT_DIR, 'index.html'),
+    path.join(ROOT_DIR, 'src/config/contract.js'),
+    path.join(ROOT_DIR, 'src/config/stages.js'),
+    path.join(ROOT_DIR, 'src/main.js'),
+    ...renderFiles,
+    ...uiFiles,
+  ];
+  const emojiViolations = [];
+  for (const full of scanFiles) {
+    const content = await fs.readFile(full, 'utf8');
+    const matches = content.match(emojiRegex);
+    if (matches && matches.length > 0) {
+      emojiViolations.push({
+        file: path.relative(ROOT_DIR, full).replace(/\\/g, '/'),
+        matches: [...new Set(matches)],
+      });
+    }
+  }
+  assert.equal(
+    emojiViolations.length,
+    0,
+    `Emojis Unicode pictográficos encontrados na v4: ${JSON.stringify(emojiViolations)}`
+  );
+
+  recordCheck(
+    '3b. Auditoria v4 (Contratos, Inflação +10%, 10 Biomas, arenaThemes Node & Zero Emojis)',
+    `ARENA_DEBUG/SSJ gating/inflação N=0..5 OK; 10 StageThemes distintos OK; arenaThemes.js seguro em Node OK; 0 emojis em ${scanFiles.length} arquivos`
   );
 }
 
@@ -758,8 +1418,19 @@ async function auditBrowserAndPlaytest() {
       source: `(() => {
         const origEllipse = CanvasRenderingContext2D.prototype.ellipse;
         const origClearRect = CanvasRenderingContext2D.prototype.clearRect;
+        const origFill = CanvasRenderingContext2D.prototype.fill;
+        const origStroke = CanvasRenderingContext2D.prototype.stroke;
         let currentEntity = null;
         let frameEntities = [];
+        let drawCapture = null;
+        let pendingHaloEllipse = false;
+
+        const resetDrawCapture = () => ({
+          fillStyles: new Set(),
+          strokeStyles: new Set(),
+          rockStrokes: 0,
+          haloEllipsesAboveHead: 0,
+        });
 
         CanvasRenderingContext2D.prototype.clearRect = function(x, y, w, h) {
           if (this.canvas && this.canvas.id === 'game-canvas' && w === 1280 && h === 720) {
@@ -769,6 +1440,16 @@ async function auditBrowserAndPlaytest() {
               const enemyEnts = frameEntities.filter((e) => e.isEnemy);
               window.__qaRenderSnapshot = { player: playerEnt, enemies: enemyEnts };
             }
+            if (window.__qaTrackDraws && drawCapture) {
+              window.__qaLastDrawCapture = {
+                fillStyles: [...drawCapture.fillStyles],
+                strokeStyles: [...drawCapture.strokeStyles],
+                rockStrokes: drawCapture.rockStrokes,
+                haloEllipsesAboveHead: drawCapture.haloEllipsesAboveHead,
+              };
+            }
+            drawCapture = window.__qaTrackDraws ? resetDrawCapture() : null;
+            pendingHaloEllipse = false;
             frameEntities = [];
             currentEntity = null;
           }
@@ -786,22 +1467,67 @@ async function auditBrowserAndPlaytest() {
           ) {
             if (currentEntity) frameEntities.push(currentEntity);
             const unitScale = rx / 20;
-            currentEntity = { x, y: y - 20 * unitScale, isEnemy: false };
+            currentEntity = { x, y: y - 20 * unitScale, isEnemy: false, sawHpBg: false };
+            pendingHaloEllipse = false;
+          } else if (
+            drawCapture &&
+            currentEntity &&
+            !currentEntity.isEnemy &&
+            this.canvas &&
+            this.canvas.id === 'game-canvas'
+          ) {
+            const m = this.getTransform();
+            const worldX = m.a * x + m.c * y + m.e;
+            const worldY = m.b * x + m.d * y + m.f;
+            if (
+              Math.abs(worldX - currentEntity.x) < 35 &&
+              worldY < currentEntity.y - 34 &&
+              rx > ry * 1.3 &&
+              ry < 16
+            ) {
+              pendingHaloEllipse = true;
+            }
           }
           return origEllipse.call(this, x, y, rx, ry, ...rest);
         };
 
-        const origFill = CanvasRenderingContext2D.prototype.fill;
         CanvasRenderingContext2D.prototype.fill = function(...args) {
-          if (
-            currentEntity &&
-            this.canvas &&
-            this.canvas.id === 'game-canvas' &&
-            (this.fillStyle === '#f97316' || this.fillStyle === '#ef4444' || this.fillStyle === '#d946ef')
-          ) {
-            currentEntity.isEnemy = true;
+          if (this.canvas && this.canvas.id === 'game-canvas') {
+            if (drawCapture && typeof this.fillStyle === 'string') {
+              drawCapture.fillStyles.add(this.fillStyle.toLowerCase());
+            }
+            if (currentEntity) {
+              if (typeof this.fillStyle === 'string' && this.fillStyle.startsWith('rgba(10, 8, 20,')) {
+                currentEntity.sawHpBg = true;
+              } else if (
+                currentEntity.sawHpBg &&
+                (this.fillStyle === '#f97316' || this.fillStyle === '#ef4444' || this.fillStyle === '#d946ef')
+              ) {
+                currentEntity.isEnemy = true;
+                frameEntities.push(currentEntity);
+                currentEntity = null;
+              }
+            }
           }
+          pendingHaloEllipse = false;
           return origFill.apply(this, args);
+        };
+
+        CanvasRenderingContext2D.prototype.stroke = function(...args) {
+          if (drawCapture && this.canvas && this.canvas.id === 'game-canvas') {
+            if (pendingHaloEllipse) {
+              drawCapture.haloEllipsesAboveHead += 1;
+              pendingHaloEllipse = false;
+            }
+            if (typeof this.strokeStyle === 'string') {
+              const st = this.strokeStyle.toLowerCase();
+              drawCapture.strokeStyles.add(st);
+              if (st === '#7dd3fc') {
+                drawCapture.rockStrokes += 1;
+              }
+            }
+          }
+          return origStroke.apply(this, args);
         };
       })();`,
     });
@@ -866,11 +1592,31 @@ async function auditBrowserAndPlaytest() {
       });
     };
 
-    // 5.1 TITLE_CREATOR: Aleatório + Sortear Bala + Iniciar
+    // 5.1 TITLE_CREATOR: Aleatório + Sortear Bala Única (R3) + Legenda E + Iniciar
+    const creatorLegendText = await cdp.eval(
+      `document.querySelector('#screen-title-creator .controls-legend-card')?.innerText || ''`
+    );
+    assert.match(creatorLegendText, /Interagir.*Orbe SSJ/);
+    assert.match(creatorLegendText, /\bE\b/);
+
+    const drawBtnBefore = await cdp.eval(`(() => {
+      const b = document.getElementById('btn-draw-starter-candy');
+      return b ? { disabled: b.disabled, text: b.textContent.trim() } : null;
+    })()`);
+    assert.ok(drawBtnBefore && drawBtnBefore.disabled === false, 'Botão de sorteio deve iniciar habilitado');
+
     await clickButton('#btn-randomize');
     await sleep(100);
     await clickButton('#btn-draw-starter-candy');
     await sleep(100);
+
+    const drawBtnAfter = await cdp.eval(`(() => {
+      const b = document.getElementById('btn-draw-starter-candy');
+      const r = b.getBoundingClientRect();
+      return { disabled: b.disabled, text: b.textContent.trim(), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    assert.equal(drawBtnAfter.disabled, true, 'R3: #btn-draw-starter-candy deve ficar disabled após 1 sorteio');
+    assert.equal(drawBtnAfter.text, 'Bala Sorteada', 'v4: texto deve mudar para "Bala Sorteada" (sem emoji/símbolo)');
 
     const starterDrawn = await cdp.eval(
       `!document.querySelector('#creator-candy-preview .candy-placeholder') && document.getElementById('creator-candy-preview').innerText.trim().length > 5`
@@ -880,6 +1626,29 @@ async function auditBrowserAndPlaytest() {
     const starterCandyText = await cdp.eval(
       `document.getElementById('creator-candy-preview').innerText`
     );
+
+    // Tenta clicar novamente em #btn-draw-starter-candy e confirma que NÃO re-sorteia
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: drawBtnAfter.x, y: drawBtnAfter.y, button: 'left', clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: drawBtnAfter.x, y: drawBtnAfter.y, button: 'left', clickCount: 1 });
+    await cdp.eval(`document.getElementById('btn-draw-starter-candy').click()`);
+    await sleep(60);
+    const afterSecondAttempt = await cdp.eval(`(() => {
+      const b = document.getElementById('btn-draw-starter-candy');
+      return { disabled: b.disabled, text: b.textContent.trim(), preview: document.getElementById('creator-candy-preview').innerText };
+    })()`);
+    assert.equal(afterSecondAttempt.disabled, true);
+    assert.equal(afterSecondAttempt.text, 'Bala Sorteada');
+    assert.equal(afterSecondAttempt.preview, starterCandyText, 'R3: segundo clique não pode re-sortear bala inicial');
+    const creatorWeakness = await cdp.eval(`(() => {
+      const badge = document.querySelector('#creator-candy-preview .candy-weakness-badge');
+      return badge ? { text: badge.textContent.trim(), weakness: badge.dataset.weakness || null } : null;
+    })()`);
+    assert.ok(creatorWeakness, 'Badge de fraqueza elemental não exibido no sorteio da bala inicial');
+    assert.ok(
+      ELEMENT_KEYS.includes(creatorWeakness.weakness),
+      `data-weakness inválido no criador: ${creatorWeakness.weakness}`
+    );
+    assert.match(creatorWeakness.text, /Fraqueza da Run:.*\+60% dano/);
     const hasPhantomStarter = /Fantasma/i.test(starterCandyText);
     const starterDashDist = hasPhantomStarter ? 175 : 140;
 
@@ -915,7 +1684,66 @@ async function auditBrowserAndPlaytest() {
     const initialStageLabel = await cdp.eval(`document.getElementById('hud-stage-label').textContent`);
     assert.match(initialStageLabel, /^Fase 1\/10/);
 
-    // 5.3 Pause & Resume (#btn-pause e tecla Escape)
+    const hudWeakness = await cdp.eval(`(() => {
+      const badge = document.getElementById('hud-weakness-badge');
+      return badge ? { hidden: badge.classList.contains('hidden'), text: badge.textContent.trim(), weakness: badge.dataset.weakness || null } : null;
+    })()`);
+    assert.ok(hudWeakness && !hudWeakness.hidden, 'Badge fixo #hud-weakness-badge não visível na HUD');
+    assert.equal(hudWeakness.weakness, creatorWeakness.weakness, 'Fraqueza na HUD divergiu da bala inicial');
+    assert.match(hudWeakness.text, /Fraqueza:/);
+
+    // v4: Verifica HUD dark-cute (.hud-panel e .hud-boss-wrap sem backdropFilter, borda #070508, boxShadow sólida),
+    // ausência de .hud-controls-hint em PLAYING, legendas presentes no Criador e Pausa, e #hud-ssj-badge oculto
+    const hudStyleCheck = await cdp.eval(`(() => {
+      const panelCount = document.querySelectorAll('.hud-panel').length;
+      const targets = [
+        ...document.querySelectorAll('.hud-panel'),
+        document.querySelector('.hud-boss-wrap'),
+      ].filter(Boolean);
+      const styles = targets.map((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          cls: el.className,
+          backdropFilter: cs.backdropFilter || cs.webkitBackdropFilter || 'none',
+          borderTopColor: cs.borderTopColor,
+          borderTopWidth: parseFloat(cs.borderTopWidth) || 0,
+          boxShadow: cs.boxShadow,
+        };
+      });
+      const controlsHintCount = document.querySelectorAll('.hud-controls-hint').length;
+      const creatorLegend = document.querySelector('#screen-title-creator .controls-legend-card');
+      const pauseLegend = document.querySelector('#screen-pause .controls-legend-card');
+      const ssjBadgeHidden = document.getElementById('hud-ssj-badge')?.classList.contains('hidden');
+      return {
+        panelCount,
+        styles,
+        controlsHintCount,
+        hasCreatorLegend: Boolean(creatorLegend),
+        hasPauseLegend: Boolean(pauseLegend),
+        pauseLegendText: pauseLegend?.textContent || '',
+        ssjBadgeHidden,
+      };
+    })()`);
+    assert.equal(hudStyleCheck.ssjBadgeHidden, true, '#hud-ssj-badge deve iniciar oculto em ssjLevel=0');
+    assert.equal(hudStyleCheck.controlsHintCount, 0, 'v4: .hud-controls-hint não deve existir durante PLAYING');
+    assert.equal(hudStyleCheck.hasCreatorLegend, true, 'v4: #screen-title-creator .controls-legend-card ausente');
+    assert.equal(hudStyleCheck.hasPauseLegend, true, 'v4: #screen-pause .controls-legend-card ausente');
+    assert.match(hudStyleCheck.pauseLegendText, /\bE\b/);
+    assert.match(hudStyleCheck.pauseLegendText, /Interagir/);
+    assert.ok(hudStyleCheck.panelCount >= 4, 'Painéis .hud-panel não encontrados na HUD');
+    assert.ok(hudStyleCheck.styles.length >= 5, 'Elementos .hud-panel e .hud-boss-wrap não encontrados');
+    for (const s of hudStyleCheck.styles) {
+      assert.equal(s.backdropFilter, 'none', `v4: backdropFilter deve ser 'none' em "${s.cls}"`);
+      assert.equal(
+        s.borderTopColor,
+        'rgb(7, 5, 8)',
+        `v4: borda de tinta #070508 esperada em "${s.cls}", obtido ${s.borderTopColor}`
+      );
+      assert.ok(s.borderTopWidth >= 2, `v4: largura de borda de tinta insuficiente em "${s.cls}": ${s.borderTopWidth}`);
+      assert.notEqual(s.boxShadow, 'none', `v4: boxShadow sólida deve estar definida em "${s.cls}"`);
+    }
+
+    // 5.3 Pause & Resume (#btn-pause e tecla Escape) + legenda visível na pausa
     await clickButton('#btn-pause');
     await waitFor(
       () => cdp.eval(`!document.getElementById('screen-pause').classList.contains('hidden')`),
@@ -923,6 +1751,12 @@ async function auditBrowserAndPlaytest() {
       50,
       'Pause modal aberto via #btn-pause'
     );
+    const pauseLegendVisible = await cdp.eval(`(() => {
+      const el = document.querySelector('#screen-pause .controls-legend-card');
+      return el ? { text: el.innerText, height: el.getBoundingClientRect().height } : null;
+    })()`);
+    assert.ok(pauseLegendVisible && pauseLegendVisible.height > 20, 'v4: legenda de controles deve estar visível no modal de pausa');
+    assert.match(pauseLegendVisible.text, /Interagir/);
     await clickButton('#btn-resume');
     await waitFor(
       () => cdp.eval(`document.getElementById('screen-pause').classList.contains('hidden')`),
@@ -1013,19 +1847,23 @@ async function auditBrowserAndPlaytest() {
     };
 
     await sendKey('keyDown', 'Space', ' ');
+    const dashCooldownMs = hasPhantomStarter ? 1250 : 1650;
     let lastDashAt = Date.now();
     let lastRemaining = 25;
     let lastHpText = '';
+    let stageClearObservedAt = null;
+    let stageClearDelayMs = null;
 
-    while (Date.now() - combatStart < 75000) {
+    while (Date.now() - combatStart < 85000) {
       const state = await cdp.eval(`(() => {
         const rewardVisible = !document.getElementById('screen-stage-reward').classList.contains('hidden');
         const endVisible = !document.getElementById('screen-end').classList.contains('hidden');
+        const pauseBtnHidden = document.getElementById('btn-pause').classList.contains('hidden');
         const remaining = Number(document.getElementById('hud-enemies-remaining').textContent);
         const energy = Number(document.getElementById('hud-energy-value').textContent);
         const hpText = document.getElementById('hud-hp-text').textContent;
         const snap = window.__qaRenderSnapshot || { player: null, enemies: [] };
-        return { rewardVisible, endVisible, remaining, energy, hpText, snap };
+        return { rewardVisible, endVisible, pauseBtnHidden, remaining, energy, hpText, snap };
       })()`);
 
       maxKillsObserved = Math.max(maxKillsObserved, 25 - state.remaining);
@@ -1035,6 +1873,9 @@ async function auditBrowserAndPlaytest() {
 
       if (state.rewardVisible) {
         stage1Cleared = true;
+        if (stageClearObservedAt !== null) {
+          stageClearDelayMs = Date.now() - stageClearObservedAt;
+        }
         break;
       }
       if (state.endVisible) {
@@ -1043,6 +1884,17 @@ async function auditBrowserAndPlaytest() {
         throw new Error(
           `Jogador morreu antes de concluir a Fase 1 (kills=${maxKillsObserved}, energy=${maxEnergyObserved}, hp=${state.hpText})`
         );
+      }
+
+      // R2: Quando os 25 inimigos são derrotados, a transição de 3.0s mantém #screen-stage-reward oculto
+      if (state.remaining === 0 && state.pauseBtnHidden) {
+        if (stageClearObservedAt === null) {
+          stageClearObservedAt = Date.now();
+          await sendKey('keyUp', 'Space', ' ');
+          await setMoveVector(0, 0);
+        }
+        await sleep(80);
+        continue;
       }
 
       const px = state.snap.player?.x ?? 640;
@@ -1060,6 +1912,7 @@ async function auditBrowserAndPlaytest() {
         let bestDist = Infinity;
         let repulseX = 0;
         let repulseY = 0;
+        let closeCount = 0;
 
         for (const t of targets) {
           const dx = t.x - px;
@@ -1069,8 +1922,9 @@ async function auditBrowserAndPlaytest() {
             bestDist = d;
             closest = t;
           }
-          if (d < 165) {
-            const weight = (165 - d) / 165;
+          if (d < 92) closeCount += 1;
+          if (d < 145) {
+            const weight = Math.pow((145 - d) / 145, 2.0) * 1.4;
             repulseX -= (dx / d) * weight;
             repulseY -= (dy / d) * weight;
           }
@@ -1078,23 +1932,34 @@ async function auditBrowserAndPlaytest() {
 
         aimX = closest.x;
         aimY = closest.y;
-        dangerClose = bestDist < 72;
+        dangerClose = bestDist < 68 || (closeCount >= 2 && bestDist < 82);
 
-        if (bestDist > 105) {
-          desiredDx = (closest.x - px) / bestDist;
-          desiredDy = (closest.y - py) / bestDist;
-        } else if (bestDist < 82 && Math.hypot(repulseX, repulseY) > 0.1) {
-          desiredDx = repulseX;
-          desiredDy = repulseY;
+        const offX = px - 640;
+        const offY = py - 360;
+        const ellipR = Math.hypot(offX / 380, offY / 200) || 0.01;
+        const orbitTx = -offY / (Math.hypot(offX, offY) || 1);
+        const orbitTy = offX / (Math.hypot(offX, offY) || 1);
+        const radialPull = ellipR > 0.95 ? Math.min(1.2, (ellipR - 0.95) * 2.0) : 0;
+        const centerPullX = (-offX / (Math.hypot(offX, offY) || 1)) * radialPull;
+        const centerPullY = (-offY / (Math.hypot(offX, offY) || 1)) * radialPull;
+
+        if (bestDist > 90 && closeCount <= 1) {
+          desiredDx = (closest.x - px) / bestDist + repulseX * 0.45 + orbitTx * 0.15;
+          desiredDy = (closest.y - py) / bestDist + repulseY * 0.45 + orbitTy * 0.15;
+        } else if (bestDist < 74 || closeCount >= 2) {
+          const rx = Math.hypot(repulseX, repulseY) > 0.05 ? repulseX : -(closest.x - px) / bestDist;
+          const ry = Math.hypot(repulseX, repulseY) > 0.05 ? repulseY : -(closest.y - py) / bestDist;
+          desiredDx = rx + orbitTx * 0.48 + centerPullX;
+          desiredDy = ry + orbitTy * 0.48 + centerPullY;
         } else {
-          desiredDx = -(closest.y - py) / bestDist;
-          desiredDy = (closest.x - px) / bestDist;
+          desiredDx = orbitTx * 0.55 + repulseX * 0.4 + centerPullX * 0.6;
+          desiredDy = orbitTy * 0.55 + repulseY * 0.4 + centerPullY * 0.6;
         }
 
-        if (px < 140) desiredDx = Math.max(desiredDx, 0.75);
-        if (px > 1140) desiredDx = Math.min(desiredDx, -0.75);
-        if (py < 140) desiredDy = Math.max(desiredDy, 0.75);
-        if (py > 580) desiredDy = Math.min(desiredDy, -0.75);
+        if (px < 120) desiredDx += 1.2;
+        if (px > 1160) desiredDx -= 1.2;
+        if (py < 120) desiredDy += 1.2;
+        if (py > 600) desiredDy -= 1.2;
       } else {
         desiredDx = 640 - px;
         desiredDy = 360 - py;
@@ -1116,14 +1981,15 @@ async function auditBrowserAndPlaytest() {
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx, y: my });
 
       const now = Date.now();
-      if (dangerClose && now - lastDashAt > 1700 && dlen > 0.5) {
+      if (dangerClose && now - lastDashAt > dashCooldownMs && dlen > 0.5) {
         lastDashAt = now;
+        await sleep(15);
         await sendKey('keyDown', 'ShiftLeft', 'Shift');
         await sleep(25);
         await sendKey('keyUp', 'ShiftLeft', 'Shift');
       }
 
-      await sleep(70);
+      await sleep(40);
     }
 
     await sendKey('keyUp', 'Space', ' ');
@@ -1136,6 +2002,12 @@ async function auditBrowserAndPlaytest() {
       true,
       `Fase 1 não concluiu para STAGE_REWARD dentro do tempo limite (remaining=${lastRemaining}, kills=${maxKillsObserved}, energy=${maxEnergyObserved}, hp=${lastHpText})`
     );
+    if (stageClearDelayMs !== null) {
+      assert.ok(
+        stageClearDelayMs >= 2000,
+        `R2: #screen-stage-reward abriu rápido demais (${stageClearDelayMs}ms < 2000ms) após concluir a Fase 1`
+      );
+    }
 
     // 5.5 STAGE_REWARD -> UPGRADE_SHOP
     const rewardTitle = await cdp.eval(`document.getElementById('reward-stage-title').textContent`);
@@ -1173,10 +2045,10 @@ async function auditBrowserAndPlaytest() {
       'Fase 2 iniciada'
     );
 
-    // 5.6 Deixa inimigos derrotarem o jogador na Fase 2 para testar GAME_OVER + localStorage + confissão de Sorte
+    // 5.6 Deixa inimigos derrotarem o jogador na Fase 2 para testar transição 3s + GAME_OVER + localStorage + confissão de Sorte
     await waitFor(
       () => cdp.eval(`!document.getElementById('screen-end').classList.contains('hidden')`),
-      30000,
+      36000,
       200,
       'Tela GAME_OVER após derrota na Fase 2'
     );
@@ -1194,7 +2066,7 @@ async function auditBrowserAndPlaytest() {
     assert.equal(endCheck.saved.lastRun.luckLevel, 2);
     assert.match(endCheck.recordsText, /Sorte até o nível 2/);
 
-    // Reinicia para TITLE_CREATOR e confirma banner de recorde atualizado
+    // Reinicia para TITLE_CREATOR e confirma banner de recorde atualizado + R3 botão reabilitado
     await clickButton('#btn-restart-run');
     await waitFor(
       () => cdp.eval(`!document.getElementById('screen-title-creator').classList.contains('hidden')`),
@@ -1204,6 +2076,527 @@ async function auditBrowserAndPlaytest() {
     );
     const banner = await cdp.eval(`document.getElementById('creator-best-record').textContent`);
     assert.match(banner, /Melhor Fase: 2\/10/);
+
+    const drawBtnReset = await cdp.eval(`(() => {
+      const b = document.getElementById('btn-draw-starter-candy');
+      return b ? { disabled: b.disabled, text: b.textContent.trim() } : null;
+    })()`);
+    assert.equal(drawBtnReset?.disabled, false, 'R3: #btn-draw-starter-candy deve reabilitar ao reiniciar run');
+    assert.match(drawBtnReset?.text || '', /Sortear Bala Inicial/);
+    await clickButton('#btn-draw-starter-candy');
+    await sleep(80);
+    const drawBtnRelocked = await cdp.eval(`(() => {
+      const b = document.getElementById('btn-draw-starter-candy');
+      return b ? { disabled: b.disabled, text: b.textContent.trim() } : null;
+    })()`);
+    assert.equal(drawBtnRelocked?.disabled, true, 'R3: botão deve travar novamente após 1 sorteio na nova run');
+    assert.equal(drawBtnRelocked?.text, 'Bala Sorteada');
+
+    // Normal mode must NOT expose __qaHarness
+    const hasQaInNormal = await cdp.eval(`Boolean(window.__qaHarness)`);
+    assert.equal(hasQaInNormal, false, 'window.__qaHarness não deve existir fora de ?qa=1');
+
+    // 5.7 Verificação v2/v3 via ?qa=1: R1 Fade Proximidade, R4 SSJ 1..5, R2 Transições 3s, Fase 5 Poças e Fase 10 Chefe Fase 2
+    await cdp.send('Page.navigate', { url: `${subUrl}?qa=1` });
+    await waitFor(
+      () => cdp.eval(`Boolean(window.__qaHarness)`),
+      10000,
+      100,
+      'window.__qaHarness disponível em ?qa=1'
+    );
+
+    // R1: Fade automático por proximidade na HUD (.hud-vitals)
+    await cdp.eval(`window.__qaHarness.jumpToStage(0, { starterCandyId: 'candy_titan', hp: 500 })`);
+    const centerHudCheck = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const v = document.querySelector('.hud-vitals');
+          if (!v || document.getElementById('hud-overlay').classList.contains('hidden')) return null;
+          return { hasFade: v.classList.contains('hud-proximity-fade'), opacity: Number(getComputedStyle(v).opacity) };
+        })()`),
+      3000,
+      40,
+      'HUD no centro sem fade'
+    );
+    assert.equal(centerHudCheck.hasFade, false, 'R1: .hud-vitals não deve ter fade com jogador no centro');
+
+    await cdp.eval(`(() => { const st = window.__qaHarness.getState(); st.player.x = 120; st.player.y = 85; })()`);
+    const nearHudCheck = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const v = document.querySelector('.hud-vitals');
+          if (!v || !v.classList.contains('hud-proximity-fade')) return null;
+          const op = Number(getComputedStyle(v).opacity);
+          return Math.abs(op - 0.22) < 0.06 ? { hasFade: true, opacity: op } : null;
+        })()`),
+      3000,
+      40,
+      'R1: .hud-vitals com fade de proximidade (~0.22)'
+    );
+    assert.equal(nearHudCheck.hasFade, true);
+
+    await cdp.eval(`(() => { const st = window.__qaHarness.getState(); st.player.x = 640; st.player.y = 360; })()`);
+    const awayHudCheck = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const v = document.querySelector('.hud-vitals');
+          if (!v || v.classList.contains('hud-proximity-fade')) return null;
+          const op = Number(getComputedStyle(v).opacity);
+          return op > 0.9 ? { hasFade: false, opacity: op } : null;
+        })()`),
+      3000,
+      40,
+      'R1: .hud-vitals remove fade ao afastar para o centro'
+    );
+    assert.equal(awayHudCheck.hasFade, false);
+
+    // v4 SSJ Gating: Fases 1 e 2 (id < 3) NUNCA geram Orbe SSJ
+    for (const blockedStageIdx of [0, 1]) {
+      const gated = await cdp.eval(`(() => {
+        window.__qaHarness.jumpToStage(${blockedStageIdx}, {
+          starterCandyId: 'candy_reach',
+          evilEnergy: 3000,
+          ssjLevel: 0,
+          ssjTransformCount: 0,
+          hp: 500,
+        });
+        const orbRes = window.__qaHarness.spawnSsjOrb({ x: 640, y: 360 });
+        const st = window.__qaHarness.getState();
+        return { stageId: st.activeStageConfig?.id, orbRes, activeSsjOrb: st.activeSsjOrb };
+      })()`);
+      assert.equal(gated.stageId, blockedStageIdx + 1);
+      assert.equal(gated.orbRes, null, `v4: spawnSsjOrb deve retornar null na Fase ${blockedStageIdx + 1}`);
+      assert.equal(gated.activeSsjOrb, null, `v4: nenhum Orbe SSJ deve nascer na Fase ${blockedStageIdx + 1}`);
+    }
+
+    // R4 / v4: Orbe SSJ na Fase 3 (stageIndex 2) — energia insuficiente e expiração 20s
+    await cdp.eval(`window.__qaHarness.jumpToStage(2, { starterCandyId: 'candy_reach', evilEnergy: 10, ssjLevel: 0, ssjTransformCount: 0, hp: 500, spawnSsjOrb: { x: 640, y: 360 } })`);
+    const orbDefaultInfo = await cdp.eval(`window.__qaHarness.getState().activeSsjOrb`);
+    assert.equal(orbDefaultInfo?.duration, 20);
+    assert.equal(orbDefaultInfo?.nextLevel, 1);
+    assert.equal(orbDefaultInfo?.cost, getSsjOrbCost(2, 1));
+    await sendKey('keyDown', 'KeyE', 'e');
+    await sleep(30);
+    await sendKey('keyUp', 'KeyE', 'e');
+    await sleep(120);
+    const orbInsuffAfter = await cdp.eval(`(() => {
+      const st = window.__qaHarness.getState();
+      return {
+        ssjLevel: st.runState.ssjLevel,
+        ssjTransformCount: st.runState.ssjTransformCount,
+        ssjTransformedThisStage: st.runState.ssjTransformedThisStage,
+        energy: st.runState.evilEnergy,
+        hasOrb: Boolean(st.activeSsjOrb),
+      };
+    })()`);
+    assert.equal(orbInsuffAfter.ssjLevel, 0, 'R4: não deve transformar sem Energia Maligna suficiente');
+    assert.equal(orbInsuffAfter.ssjTransformCount, 0);
+    assert.equal(orbInsuffAfter.ssjTransformedThisStage, false);
+    assert.equal(orbInsuffAfter.energy, 10);
+    assert.equal(orbInsuffAfter.hasOrb, true);
+
+    // Expiração do Orbe SSJ quando remaining chega a 0
+    await cdp.eval(`window.__qaHarness.spawnSsjOrb({ x: 640, y: 360, remaining: 0.2 })`);
+    await waitFor(
+      () => cdp.eval(`window.__qaHarness.getState().activeSsjOrb === null`),
+      2500,
+      40,
+      'R4: expiração do Orbe SSJ'
+    );
+
+    // v4: Evolução sequencial 0 -> 1 -> 2 -> 3 -> 4 -> 5 ao longo das Fases 3..7 (1 transformação por fase)
+    await cdp.eval(`window.__qaHarness.jumpToStage(2, { starterCandyId: 'candy_reach', evilEnergy: 3000, ssjLevel: 0, ssjTransformCount: 0, hp: 500 })`);
+    for (let targetLvl = 1; targetLvl <= SSJ_MAX_LEVEL; targetLvl += 1) {
+      const stageIdx = targetLvl + 1; // Fases 3..7 (indices 2..6)
+      if (targetLvl > 1) {
+        await cdp.eval(`window.__qaHarness.jumpToStage(${stageIdx}, { starterCandyId: 'candy_reach', hp: 500 })`);
+      }
+
+      const before = await cdp.eval(`(() => {
+        const st = window.__qaHarness.getState();
+        const orb = window.__qaHarness.spawnSsjOrb({ x: st.player.x, y: st.player.y });
+        return {
+          stageId: st.activeStageConfig?.id,
+          transformedBefore: st.runState.ssjTransformedThisStage,
+          energy: st.runState.evilEnergy,
+          derived: st.player.derived,
+          playerY: st.player.y,
+          orb,
+        };
+      })()`);
+      assert.equal(before.stageId, stageIdx + 1);
+      assert.equal(before.transformedBefore, false, `v4: ssjTransformedThisStage deve resetar na Fase ${stageIdx + 1}`);
+      assert.ok(before.orb, `spawnSsjOrb retornou null para SSJ ${targetLvl} na Fase ${stageIdx + 1}`);
+      assert.equal(before.orb.nextLevel, targetLvl);
+      assert.equal(before.orb.duration, 20);
+      assert.equal(before.orb.cost, getSsjOrbCost(stageIdx, targetLvl));
+
+      await sendKey('keyDown', 'KeyE', 'e');
+      await sleep(30);
+      await sendKey('keyUp', 'KeyE', 'e');
+
+      const after = await waitFor(
+        () =>
+          cdp.eval(`(() => {
+            const st = window.__qaHarness.getState();
+            const badge = document.getElementById('hud-ssj-badge');
+            if (!st || st.runState.ssjLevel !== ${targetLvl} || st.activeSsjOrb !== null) return null;
+            return {
+              ssjLevel: st.runState.ssjLevel,
+              ssjTransformCount: st.runState.ssjTransformCount,
+              ssjTransformedThisStage: st.runState.ssjTransformedThisStage,
+              playerSsj: st.player.ssjLevel,
+              energy: st.runState.evilEnergy,
+              derived: st.player.derived,
+              badgeHidden: badge?.classList.contains('hidden'),
+              badgeLevel: badge?.dataset?.ssjLevel || null,
+              badgeText: badge?.textContent?.trim() || '',
+            };
+          })()`),
+        3000,
+        40,
+        `R4: evolução para SSJ ${targetLvl}`
+      );
+
+      assert.equal(after.playerSsj, targetLvl);
+      assert.equal(after.ssjTransformCount, targetLvl, `v4: ssjTransformCount esperado ${targetLvl}`);
+      assert.equal(after.ssjTransformedThisStage, true, `v4: ssjTransformedThisStage deve ficar true na Fase ${stageIdx + 1}`);
+      assert.equal(after.energy, before.energy - before.orb.cost);
+      assert.equal(after.badgeHidden, false);
+      assert.equal(after.badgeLevel, String(targetLvl));
+      assert.equal(after.badgeText, SSJ_TIERS[targetLvl].name, 'v4: #hud-ssj-badge sem emoji prefixo');
+      assert.ok(after.derived.attackDamage > before.derived.attackDamage, `SSJ ${targetLvl} damage`);
+      assert.ok(after.derived.moveSpeed > before.derived.moveSpeed, `SSJ ${targetLvl} moveSpeed`);
+      assert.ok(after.derived.attackCooldown < before.derived.attackCooldown, `SSJ ${targetLvl} cooldown`);
+      assert.ok(after.derived.attackRange > before.derived.attackRange, `SSJ ${targetLvl} range`);
+      assert.ok(after.derived.attackArcDeg > before.derived.attackArcDeg, `SSJ ${targetLvl} arc`);
+
+      // Limite de 1 transformação por fase: segunda chamada na mesma fase deve retornar null
+      const secondOrbSameStage = await cdp.eval(`window.__qaHarness.spawnSsjOrb({ x: 640, y: 360 })`);
+      assert.equal(
+        secondOrbSameStage,
+        null,
+        `v4: segunda chamada spawnSsjOrb na Fase ${stageIdx + 1} deve retornar null`
+      );
+
+      // Captura frame renderizado no canvas para validar snapshot CDP e detalhes visuais de SSJ3 / SSJ Deus
+      await cdp.eval(`(() => {
+        window.__qaLastDrawCapture = null;
+        window.__qaTrackPlayerY = window.__qaHarness.getState().player.y;
+        window.__qaTrackDraws = true;
+      })()`);
+      const drawCap = await waitFor(
+        () => cdp.eval(`window.__qaLastDrawCapture`),
+        2000,
+        30,
+        `Captura de frame canvas SSJ ${targetLvl}`
+      );
+      await cdp.eval(`window.__qaTrackDraws = false`);
+      const snapCheck = await cdp.eval(`window.__qaRenderSnapshot`);
+      assert.ok(snapCheck?.player, `Snapshot CDP do jogador quebrou no visual SSJ ${targetLvl}`);
+
+      if (targetLvl === 3) {
+        assert.equal(drawCap.haloEllipsesAboveHead, 0, 'R4: SSJ 3 NÃO deve desenhar auréola/halo acima da cabeça');
+        assert.ok(drawCap.fillStyles.includes('#fbbf24') && drawCap.fillStyles.includes('#fde047'), 'R4: SSJ 3 deve desenhar cabelo dourado longo');
+      } else if (targetLvl === 5) {
+        assert.ok(drawCap.rockStrokes >= 5, `R4: SSJ Deus deve desenhar 5 pedrinhas flutuantes (#7dd3fc), obtido ${drawCap.rockStrokes}`);
+        assert.ok(drawCap.fillStyles.includes('#38bdf8'), 'R4: SSJ Deus deve desenhar cabelo/ki azul-ciano');
+      }
+    }
+    const orbAtMax = await cdp.eval(`window.__qaHarness.spawnSsjOrb()`);
+    assert.equal(orbAtMax, null, 'R4: spawnSsjOrb deve retornar null em ssjLevel === 5');
+
+    // v4: Inflação +10% composto no Santuário (ssjTransformCount === 2 -> +21% -> custo 30 EM) + reset após morte/reinício
+    await cdp.eval(`(() => {
+      window.__qaHarness.jumpToStage(3, {
+        starterCandyId: 'candy_reach',
+        evilEnergy: 500,
+        ssjLevel: 2,
+        ssjTransformCount: 2,
+        stats: { speed: 1, force: 1, regen: 1, luck: 1 },
+        hp: 500,
+      });
+      window.__qaHarness.openUpgradeShop();
+    })()`);
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('screen-upgrade-shop').classList.contains('hidden')`),
+      3000,
+      40,
+      'v4: Santuário aberto com ssjTransformCount=2'
+    );
+    const inflatedShop = await cdp.eval(`(() => {
+      const banner = document.getElementById('shop-ssj-inflation-banner');
+      const costs = {};
+      for (const key of ['speed', 'force', 'regen', 'luck']) {
+        const btn = document.querySelector('#shop-stats-grid button[data-stat="' + key + '"]');
+        costs[key] = btn ? btn.textContent.trim() : '';
+      }
+      return {
+        bannerHidden: banner?.classList.contains('hidden'),
+        bannerText: banner?.textContent?.trim() || '',
+        costs,
+        energy: Number(document.getElementById('shop-energy-display')?.textContent),
+      };
+    })()`);
+    assert.equal(inflatedShop.bannerHidden, false, 'v4: #shop-ssj-inflation-banner deve ficar visível com ssjTransformCount=2');
+    assert.match(inflatedShop.bannerText, /\+21%/);
+    assert.match(inflatedShop.bannerText, /2/);
+    for (const key of STAT_KEYS) {
+      assert.match(inflatedShop.costs[key], /\b30\b/, `v4: custo nível 1->2 de ${key} com SSJ×2 deve ser 30 EM`);
+    }
+    await clickButton('#shop-stats-grid button[data-stat="luck"]');
+    await sleep(80);
+    const afterInflatedBuy = await cdp.eval(`(() => {
+      const st = window.__qaHarness.getState();
+      return {
+        shopEnergy: Number(document.getElementById('shop-energy-display')?.textContent),
+        energySpentOnLuck: st.runState?.energySpentOnLuck,
+        luckLevel: st.runState?.stats?.luck,
+      };
+    })()`);
+    assert.equal(afterInflatedBuy.shopEnergy, 470, 'v4: compra de Sorte com inflação +21% deve descontar 30 EM');
+    assert.equal(afterInflatedBuy.energySpentOnLuck, 30);
+    assert.equal(afterInflatedBuy.luckLevel, 2);
+
+    await clickButton('#btn-next-stage');
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('hud-overlay').classList.contains('hidden')`),
+      3000,
+      40,
+      'Retorno ao PLAYING após compra no Santuário inflacionado'
+    );
+
+    // Morte e reinício devem zerar ssjLevel, ssjTransformCount, ssjTransformedThisStage e custo volta a 25 EM
+    await cdp.eval(`window.__qaHarness.jumpToStage(4, { starterCandyId: 'candy_reach', hp: 500, triggerDeath: true })`);
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('screen-end').classList.contains('hidden')`),
+      4500,
+      50,
+      'v4: tela de morte antes de testar reset de inflação'
+    );
+    await clickButton('#btn-restart-run');
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('screen-title-creator').classList.contains('hidden')`),
+      3000,
+      40,
+      'v4: retorno ao criador após morte'
+    );
+    assert.equal(await cdp.eval(`window.__qaHarness.getState().runState`), null, 'v4: runState deve ser null ao reiniciar');
+
+    await clickButton('#btn-draw-starter-candy');
+    await sleep(60);
+    await clickButton('#btn-start-run');
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('screen-narrative').classList.contains('hidden')`),
+      3000,
+      40,
+      'v4: narrativa após reinício'
+    );
+    await clickButton('#btn-narrative-continue');
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('hud-overlay').classList.contains('hidden')`),
+      3000,
+      40,
+      'v4: PLAYING após reinício'
+    );
+
+    const resetRunCheck = await cdp.eval(`(() => {
+      const st = window.__qaHarness.getState();
+      st.runState.evilEnergy = 200;
+      const badgeHidden = document.getElementById('hud-ssj-badge')?.classList.contains('hidden');
+      const snapshot = {
+        ssjLevel: st.runState.ssjLevel,
+        ssjTransformCount: st.runState.ssjTransformCount,
+        ssjTransformedThisStage: st.runState.ssjTransformedThisStage,
+        badgeHidden,
+      };
+      window.__qaHarness.openUpgradeShop();
+      return snapshot;
+    })()`);
+    assert.equal(resetRunCheck.ssjLevel, 0);
+    assert.equal(resetRunCheck.ssjTransformCount, 0);
+    assert.equal(resetRunCheck.ssjTransformedThisStage, false);
+    assert.equal(resetRunCheck.badgeHidden, true);
+
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('screen-upgrade-shop').classList.contains('hidden')`),
+      3000,
+      40,
+      'v4: Santuário após reinício da run'
+    );
+    const resetShopCheck = await cdp.eval(`(() => {
+      const banner = document.getElementById('shop-ssj-inflation-banner');
+      const costs = {};
+      for (const key of ['speed', 'force', 'regen', 'luck']) {
+        const btn = document.querySelector('#shop-stats-grid button[data-stat="' + key + '"]');
+        costs[key] = btn ? btn.textContent.trim() : '';
+      }
+      return { bannerHidden: banner?.classList.contains('hidden'), costs };
+    })()`);
+    assert.equal(resetShopCheck.bannerHidden, true, 'v4: banner de inflação deve ficar oculto após reinício');
+    for (const key of STAT_KEYS) {
+      assert.match(resetShopCheck.costs[key], /\b25\b/, `v4: custo de ${key} após reinício deve voltar a 25 EM`);
+    }
+    await clickButton('#btn-next-stage');
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('hud-overlay').classList.contains('hidden')`),
+      3000,
+      40,
+      'v4: retomada PLAYING após verificar reset do Santuário'
+    );
+
+    // R2: Transição de 3,0s em stage_clear (sem corte seco e com pausa bloqueada)
+    await cdp.eval(`window.__qaHarness.jumpToStage(0, { starterCandyId: 'candy_reach', hp: 500, triggerStageClear: true })`);
+    const clearStart = await cdp.eval(`(() => {
+      const st = window.__qaHarness.getState();
+      return {
+        type: st.stageTransition?.type || null,
+        duration: st.stageTransition?.duration || 0,
+        rewardHidden: document.getElementById('screen-stage-reward').classList.contains('hidden'),
+      };
+    })()`);
+    assert.equal(clearStart.type, 'stage_clear');
+    assert.equal(clearStart.duration, 3);
+    assert.equal(clearStart.rewardHidden, true);
+
+    await sleep(900);
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Escape', key: 'Escape', windowsVirtualKeyCode: 27 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Escape', key: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(100);
+    const clearMid = await cdp.eval(`(() => {
+      const st = window.__qaHarness.getState();
+      return {
+        timer: st.stageTransition?.timer || 0,
+        rewardHidden: document.getElementById('screen-stage-reward').classList.contains('hidden'),
+        pauseHidden: document.getElementById('screen-pause').classList.contains('hidden'),
+      };
+    })()`);
+    assert.ok(clearMid.timer > 0.7 && clearMid.timer < 2.9, `R2: timer inesperado durante stage_clear (${clearMid.timer})`);
+    assert.equal(clearMid.rewardHidden, true, 'R2: #screen-stage-reward não pode abrir antes dos 3,0s');
+    assert.equal(clearMid.pauseHidden, true, 'R2: pausa deve ficar bloqueada durante transição');
+
+    await waitFor(
+      () =>
+        cdp.eval(
+          `!document.getElementById('screen-stage-reward').classList.contains('hidden') && window.__qaHarness.getState().stageTransition === null`
+        ),
+      4000,
+      50,
+      'R2: #screen-stage-reward após transição de 3,0s'
+    );
+
+    // R2: Transição de 3,0s em death (deathAnimProgress 0 -> 1 e espera 3,0s antes de #screen-end)
+    await cdp.eval(`window.__qaHarness.jumpToStage(0, { starterCandyId: 'candy_reach', hp: 500, triggerDeath: true })`);
+    const deathMid = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const st = window.__qaHarness.getState();
+          const p = st.player?.deathAnimProgress || 0;
+          if (st.stageTransition?.type !== 'death' || p < 0.4) return null;
+          return {
+            deathAnimProgress: p,
+            endHidden: document.getElementById('screen-end').classList.contains('hidden'),
+          };
+        })()`),
+      2600,
+      40,
+      'R2: animação de morte em andamento'
+    );
+    assert.ok(deathMid.deathAnimProgress >= 0.4 && deathMid.deathAnimProgress < 1);
+    assert.equal(deathMid.endHidden, true, 'R2: #screen-end não pode abrir antes de concluir os 3,0s de death');
+
+    await waitFor(
+      () =>
+        cdp.eval(
+          `!document.getElementById('screen-end').classList.contains('hidden') && window.__qaHarness.getState().stageTransition === null`
+        ),
+      4000,
+      50,
+      'R2: #screen-end após transição de morte de 3,0s'
+    );
+
+    // Fase 5: poça de Fogo sob jogador com fraqueza a Fogo (candy_reach) -> debuff + FRAQUEZA! + pill na HUD
+    await cdp.eval(`window.__qaHarness.jumpToStage(4, { starterCandyId: 'candy_reach', hp: 200, spawnPuddle: { element: 'fire' } })`);
+    const stage5FireCheck = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const st = window.__qaHarness.getState();
+          const pill = document.querySelector('#hud-debuffs-list .hud-debuff-pill.debuff-fire');
+          const badge = document.getElementById('hud-weakness-badge');
+          if (!st || st.activeStageConfig?.id !== 5 || !pill || !(st.player?.burnTimer > 0)) return null;
+          return {
+            stageId: st.activeStageConfig.id,
+            puddlesCount: st.waveState?.puddles?.length || 0,
+            burnTimer: st.player.burnTimer,
+            isWeakness: Boolean(st.player.lastDamageMeta?.isWeakness),
+            pillText: pill.textContent.trim(),
+            weaknessAttr: badge?.dataset?.weakness || null,
+          };
+        })()`),
+      5000,
+      50,
+      'Poça de fogo e debuff ativo na Fase 5'
+    );
+    assert.equal(stage5FireCheck.stageId, 5);
+    assert.ok(stage5FireCheck.puddlesCount >= 1);
+    assert.equal(stage5FireCheck.isWeakness, true, 'Poça de fogo não aplicou fraqueza em candy_reach');
+    assert.equal(stage5FireCheck.weaknessAttr, 'fire');
+    assert.match(stage5FireCheck.pillText, /Queimadura/);
+
+    // Fase 5: poça de Veneno -> pill de Veneno com (-50% Reg) na HUD
+    await cdp.eval(`window.__qaHarness.jumpToStage(4, { starterCandyId: 'candy_reach', hp: 200, spawnPuddle: { element: 'poison' } })`);
+    const stage5PoisonCheck = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const st = window.__qaHarness.getState();
+          const pill = document.querySelector('#hud-debuffs-list .hud-debuff-pill.debuff-poison');
+          if (!st || !pill || !(st.player?.poisonTimer > 0)) return null;
+          return { poisonTimer: st.player.poisonTimer, pillText: pill.textContent.trim() };
+        })()`),
+      5000,
+      50,
+      'Poça de veneno e debuff ativo na Fase 5'
+    );
+    assert.match(stage5PoisonCheck.pillText, /Veneno.*-50% Reg/);
+
+    // Fase 10: Chefe Rei Monstro <= 50% HP -> Fase 2 (.enraged, (FÚRIA!) e anel de 8 projéteis elementais)
+    await cdp.eval(`window.__qaHarness.jumpToStage(9, { starterCandyId: 'candy_titan', hp: 500, spawnBoss: true, setBossHpRatio: 0.45 })`);
+    await setMoveVector(-1, 1);
+    let stage10BossCheck;
+    try {
+      stage10BossCheck = await waitFor(
+        () =>
+          cdp.eval(`(() => {
+            const st = window.__qaHarness.getState();
+            const boss = st?.enemies?.find((e) => e && e.isBoss);
+            const bossBar = document.getElementById('hud-boss-bar');
+            const bossName = document.getElementById('hud-boss-name')?.textContent || '';
+            const bossShots = (st?.waveState?.projectiles || []).filter((p) => p.isBossShot);
+            if (!boss?.bossState?.isEnraged || !bossBar?.classList.contains('enraged') || bossShots.length < 8) return null;
+            return {
+              stageId: st.activeStageConfig?.id,
+              isEnraged: boss.bossState.isEnraged,
+              bossName,
+              shotCount: bossShots.length,
+              elements: bossShots.map((p) => p.element),
+              playerWeakness: st.runState?.playerWeakness || null,
+            };
+          })()`),
+        5000,
+        40,
+        'Chefe Fase 2 (Fúria + anel de 8 projéteis) na Fase 10'
+      );
+    } finally {
+      await setMoveVector(0, 0);
+    }
+    assert.equal(stage10BossCheck.stageId, 10);
+    assert.equal(stage10BossCheck.isEnraged, true);
+    assert.match(stage10BossCheck.bossName, /\(FÚRIA!\)/);
+    assert.equal(stage10BossCheck.shotCount, 8);
+    assert.ok(
+      stage10BossCheck.elements.includes(stage10BossCheck.playerWeakness),
+      'Anel de projéteis do chefe no navegador deve incluir a fraqueza do jogador'
+    );
 
     // 4b checks: HTTP 404s (excluindo probe automático /favicon.ico), vazamento para raiz '/', console errors, page exceptions
     const appFailedRequests = httpCtx.failedRequests.filter((r) => r.url !== '/favicon.ico');
@@ -1246,7 +2639,7 @@ async function auditBrowserAndPlaytest() {
     );
     recordCheck(
       '5. Playtest End-to-End no Navegador',
-      `Criador + bala inicial, áudio/mute, pausa/retomar, dash/golpe físico, Fase 1 concluída (${maxEnergyObserved} energia), compra de Sorte+Força, Fase 2 -> GAME_OVER, localStorage (${STORAGE_KEY}) e reinício OK`
+      `Criador + bala inicial única + badge fraqueza, HUD dark-cute/proximidade, pausa com legenda, dash/golpe físico, Fase 1 concluída (${maxEnergyObserved} energia), transições 3s, compra Sorte+Força, Fase 2 -> GAME_OVER, localStorage (${STORAGE_KEY}), reinício, ?qa=1 gating/limite SSJ 1..5, inflação +10% Santuário & reset, Fase 5 poças e Fase 10 Chefe Fúria OK`
     );
   } finally {
     await browserCtx.cleanup();
@@ -1259,6 +2652,7 @@ async function main() {
   await auditLuckIsolation();
   auditLevels();
   auditCandiesAndScaling();
+  await auditV4ContractsAndThemes();
   await auditRelativePathsAndAssetsOnDisk();
   if (!skipBrowser) {
     await auditBrowserAndPlaytest();

@@ -125,7 +125,7 @@ export function resolvePlayerMeleeSwing(player, swingEvent, enemies) {
   // Bala Sanguínea (candy_vamp): drena vida, máximo 3 ativações por golpe
   if (candies.has('candy_vamp') && hitEnemies.length > 0) {
     const triggers = Math.min(3, hitEnemies.length);
-    const healTotal = triggers * (2 + regen * 1.1);
+    const healTotal = triggers * (1.2 + regen * 0.65);
     const prevHp = player.hp;
     player.hp = Math.min(player.maxHp, player.hp + healTotal);
     healedAmount = player.hp - prevHp;

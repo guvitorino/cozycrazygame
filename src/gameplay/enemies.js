@@ -3,10 +3,17 @@ import {
   ARENA_HEIGHT,
   ARENA_PADDING,
   BOSS_CONFIG,
+  ELEMENT_KEYS,
   MONSTER_COLORS,
   MONSTER_PARTS,
+  PUDDLE_CONFIG,
+  RANGED_ENEMY_CONFIG,
+  TIER3_CHARGE_CONFIG,
+  TIER3_ENERGY_BONUS,
   buildMonsterAppearance,
   computeEnemyStatsForLevel,
+  getElementalChanceForStage,
+  getRangedChanceForStage,
 } from '../config/contract.js';
 import { pickTierIndexForProgress } from './levels.js';
 import { applyDamageToPlayer } from './player.js';
@@ -83,6 +90,27 @@ function isInsidePlayableBounds(x, y) {
   return x >= PLAYABLE_MIN_X && x <= PLAYABLE_MAX_X && y >= PLAYABLE_MIN_Y && y <= PLAYABLE_MAX_Y;
 }
 
+function clampToPlayableBounds(x, y) {
+  return {
+    x: Math.max(PLAYABLE_MIN_X, Math.min(PLAYABLE_MAX_X, x)),
+    y: Math.max(PLAYABLE_MIN_Y, Math.min(PLAYABLE_MAX_Y, y)),
+  };
+}
+
+function createPuddle(x, y, element, stageNumber) {
+  const pos = clampToPlayableBounds(x, y);
+  return {
+    x: pos.x,
+    y: pos.y,
+    radius: PUDDLE_CONFIG.radius,
+    element,
+    age: 0,
+    duration: PUDDLE_CONFIG.duration,
+    tickTimer: 0,
+    damage: Math.round(PUDDLE_CONFIG.baseDamagePerTick + stageNumber * PUDDLE_CONFIG.damagePerStage),
+  };
+}
+
 /**
  * Inicializa o estado das ondas de inimigos para uma fase.
  *
@@ -90,8 +118,11 @@ function isInsidePlayableBounds(x, y) {
  * @param {number[]} stageTiers
  */
 export function createStageWaveState(stageConfig, stageTiers) {
+  const stageIndex = stageConfig?.index ?? (stageConfig?.id ? stageConfig.id - 1 : 0);
+  const stageNumber = stageConfig?.id ?? stageIndex + 1;
   return {
-    stageIndex: stageConfig.index,
+    stageIndex,
+    stageNumber,
     totalToSpawn: stageConfig.totalEnemies,
     maxSimultaneous: stageConfig.maxSimultaneous,
     hasBoss: Boolean(stageConfig.hasBoss),
@@ -100,17 +131,30 @@ export function createStageWaveState(stageConfig, stageTiers) {
     killedCount: 0,
     spawnTimer: 0.2,
     bossSpawned: false,
+    projectiles: [],
+    puddles: [],
   };
 }
 
 /**
- * Instancia um inimigo (ou o chefe Rei Monstro) conforme o nível global e tier.
+ * Instancia um inimigo (ou o chefe Rei Monstro) conforme o nível global, fase, arquétipo e elemento.
  *
- * @param {{ tierIndex?: number, level: number, stageConfig?: Object, isBoss?: boolean, x?: number, y?: number }} params
+ * @param {{ tierIndex?: number, level: number, stageConfig?: Object, isBoss?: boolean, isRanged?: boolean | null, element?: string | null, x?: number, y?: number }} params
  */
-export function spawnEnemy({ tierIndex = 0, level, stageConfig = null, isBoss = false, x, y }) {
+export function spawnEnemy({
+  tierIndex = 0,
+  level,
+  stageConfig = null,
+  isBoss = false,
+  isRanged = null,
+  element = undefined,
+  x,
+  y,
+}) {
   const safeTier = Math.max(0, Math.min(2, tierIndex | 0));
-  const baseStats = computeEnemyStatsForLevel(level);
+  const stageIndex = stageConfig?.index ?? (stageConfig?.id ? stageConfig.id - 1 : 0);
+  const stageNumber = stageConfig?.id ?? stageIndex + 1;
+  const baseStats = computeEnemyStatsForLevel(level, stageNumber);
   const spawnPos =
     typeof x === 'number' && typeof y === 'number' ? { x, y } : pickPerimeterSpawnPoint();
 
@@ -118,6 +162,10 @@ export function spawnEnemy({ tierIndex = 0, level, stageConfig = null, isBoss = 
   let damage = baseStats.damage;
   let moveSpeed = baseStats.moveSpeed;
   let evilEnergyDrop = baseStats.evilEnergyDrop;
+  if (safeTier === 2 && !isBoss) {
+    evilEnergyDrop += TIER3_ENERGY_BONUS;
+  }
+
   let scale = TIER_SCALES[safeTier];
   let radius = Math.round(22 * scale);
   let bossState = null;
@@ -136,8 +184,59 @@ export function spawnEnemy({ tierIndex = 0, level, stageConfig = null, isBoss = 
       windupDuration: BOSS_CONFIG.slamWindup,
       slamRadius: BOSS_CONFIG.slamRadius,
       slamDamage: Math.round(damage * BOSS_CONFIG.slamDamageMultiplier),
+      isEnraged: false,
+      ringCooldownTimer: BOSS_CONFIG.ringCooldown,
+      ringPatternIndex: 0,
     };
   }
+
+  let resolvedElement;
+  if (element !== undefined) {
+    resolvedElement = element;
+  } else if (isBoss) {
+    resolvedElement = null;
+  } else {
+    resolvedElement =
+      Math.random() < getElementalChanceForStage(stageIndex)
+        ? ELEMENT_KEYS[randomInt(ELEMENT_KEYS.length)]
+        : null;
+  }
+
+  let archetype;
+  if (isBoss) {
+    archetype = 'melee';
+  } else if (isRanged !== null) {
+    archetype = isRanged ? 'ranged' : 'melee';
+  } else {
+    archetype = Math.random() < getRangedChanceForStage(stageIndex) ? 'ranged' : 'melee';
+  }
+
+  const rangedState =
+    archetype === 'ranged'
+      ? {
+          phase: 'move',
+          cooldownTimer: 0.9 + Math.random() * 0.8,
+          windupTimer: 0,
+          windupDuration: RANGED_ENEMY_CONFIG.windupDuration,
+          aimAngle: 0,
+          strafeSign: Math.random() < 0.5 ? 1 : -1,
+        }
+      : null;
+
+  const chargeState =
+    archetype === 'melee' && safeTier === 2 && !isBoss
+      ? {
+          phase: 'ready',
+          cooldownTimer: 1.8 + Math.random() * 1.4,
+          windupTimer: 0,
+          windupDuration: TIER3_CHARGE_CONFIG.windupDuration,
+          chargeTimer: 0,
+          chargeDuration: TIER3_CHARGE_CONFIG.chargeDuration,
+          dirX: 1,
+          dirY: 0,
+          hitPlayerThisCharge: false,
+        }
+      : null;
 
   return {
     x: spawnPos.x,
@@ -162,6 +261,10 @@ export function spawnEnemy({ tierIndex = 0, level, stageConfig = null, isBoss = 
     hp,
     maxHp: hp,
     bossState,
+    element: resolvedElement,
+    archetype,
+    rangedState,
+    chargeState,
     level: baseStats.level,
     damage,
     moveSpeed,
@@ -170,12 +273,13 @@ export function spawnEnemy({ tierIndex = 0, level, stageConfig = null, isBoss = 
     enteredArena: isInsidePlayableBounds(spawnPos.x, spawnPos.y),
     knockbackVx: 0,
     knockbackVy: 0,
-    stageIndex: stageConfig?.index ?? 0,
+    stageIndex,
+    stageNumber,
   };
 }
 
 /**
- * Atualiza spawner em ondas, movimentação com separação suave, ataques físicos e chefe da Fase 10.
+ * Atualiza spawner em ondas, movimentação, ataques melee/ranged, investidas Tier 3, poças, projéteis e chefe.
  *
  * @param {Object} waveState
  * @param {Array<Object>} enemies
@@ -185,6 +289,13 @@ export function spawnEnemy({ tierIndex = 0, level, stageConfig = null, isBoss = 
  */
 export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, dt) {
   const safeDt = Math.max(0, dt);
+  if (!Array.isArray(waveState.projectiles)) waveState.projectiles = [];
+  if (!Array.isArray(waveState.puddles)) waveState.puddles = [];
+
+  const stageIndex =
+    waveState.stageIndex ?? stageConfig?.index ?? (stageConfig?.id ? stageConfig.id - 1 : 0);
+  const stageNumber = waveState.stageNumber ?? stageConfig?.id ?? stageIndex + 1;
+
   const killedEnemies = [];
   let totalEvilEnergyGained = 0;
 
@@ -196,6 +307,10 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
         killedEnemies.push(enemy);
         totalEvilEnergyGained += enemy.evilEnergyDrop || 0;
         waveState.killedCount += 1;
+
+        if (stageIndex >= PUDDLE_CONFIG.minStageIndex && enemy.element) {
+          waveState.puddles.push(createPuddle(enemy.x, enemy.y, enemy.element, stageNumber));
+        }
       }
     }
   }
@@ -243,6 +358,42 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
 
   let playerDamageTaken = 0;
   let bossSlamEvent = null;
+  let bossEnragedEvent = null;
+  let bossRingEvent = null;
+  const rangedShots = [];
+  const tier3Charges = [];
+  const weaknessHits = [];
+  const debuffEvents = [];
+
+  const applyEnemyDamage = (rawDamage, element, hitX, hitY, triggerInvuln = true) => {
+    const out = {};
+    const dealt = applyDamageToPlayer(player, rawDamage, {
+      element: element ?? null,
+      stageNumber,
+      triggerInvuln,
+      out,
+    });
+    if (dealt > 0) {
+      playerDamageTaken += dealt;
+      if (out.isWeakness) {
+        weaknessHits.push({
+          x: hitX,
+          y: hitY,
+          damage: dealt,
+          element: out.element,
+        });
+      }
+      if (out.appliedDebuff) {
+        debuffEvents.push({
+          x: hitX,
+          y: hitY,
+          element: out.appliedDebuff,
+          isWeakness: Boolean(out.isWeakness),
+        });
+      }
+    }
+    return dealt;
+  };
 
   for (const enemy of enemies) {
     enemy.attackCooldownTimer = Math.max(0, (enemy.attackCooldownTimer || 0) - safeDt);
@@ -262,26 +413,75 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
     const dist = Math.hypot(dx, dy) || 0.001;
     enemy.facingAngle = Math.atan2(dy, dx);
 
-    let pauseForBossWindup = false;
+    const slowMult = (enemy.slowTimer || 0) > 0 ? (enemy.slowFactor ?? 0.65) : 1;
+    let effectiveSpeed = enemy.moveSpeed * slowMult;
+    let pauseStandardMovement = false;
 
     if (enemy.isBoss && enemy.bossState) {
       const bs = enemy.bossState;
+
+      if (!bs.isEnraged && enemy.hp <= enemy.maxHp * BOSS_CONFIG.enrageHpThreshold) {
+        bs.isEnraged = true;
+        enemy.moveSpeed = Math.round(BOSS_CONFIG.moveSpeed * BOSS_CONFIG.enrageSpeedMultiplier);
+        effectiveSpeed = enemy.moveSpeed * slowMult;
+        bs.cooldownTimer = Math.min(bs.cooldownTimer, BOSS_CONFIG.enrageSlamCooldown);
+        bs.ringCooldownTimer = Math.min(bs.ringCooldownTimer ?? BOSS_CONFIG.ringCooldown, 0.8);
+        bossEnragedEvent = { x: enemy.x, y: enemy.y };
+      }
+
+      if (bs.isEnraged) {
+        bs.ringCooldownTimer -= safeDt;
+        if (bs.ringCooldownTimer <= 0 && enemy.enteredArena) {
+          bs.ringCooldownTimer = BOSS_CONFIG.ringCooldown;
+          const count = BOSS_CONFIG.ringProjectileCount;
+          const patternIdx = bs.ringPatternIndex || 0;
+          const angleOffset = (patternIdx % 2) * (Math.PI / count);
+          const shotDamage = Math.max(
+            1,
+            Math.round(enemy.damage * BOSS_CONFIG.ringProjectileDamageMultiplier)
+          );
+
+          for (let i = 0; i < count; i++) {
+            const angle = i * ((Math.PI * 2) / count) + angleOffset;
+            let shotElement = ELEMENT_KEYS[(i + patternIdx) % ELEMENT_KEYS.length];
+            if (player.weaknessElement && i % 4 === 0) {
+              shotElement = player.weaknessElement;
+            }
+            waveState.projectiles.push({
+              x: enemy.x,
+              y: enemy.y,
+              vx: Math.cos(angle) * BOSS_CONFIG.ringProjectileSpeed,
+              vy: Math.sin(angle) * BOSS_CONFIG.ringProjectileSpeed,
+              speed: BOSS_CONFIG.ringProjectileSpeed,
+              radius: BOSS_CONFIG.ringProjectileRadius,
+              damage: shotDamage,
+              element: shotElement,
+              traveled: 0,
+              maxRange: BOSS_CONFIG.ringProjectileMaxRange,
+              isBossShot: true,
+            });
+          }
+
+          bs.ringPatternIndex = patternIdx + 1;
+          bossRingEvent = { x: enemy.x, y: enemy.y, count };
+        }
+      }
+
       if (bs.phase === 'chase') {
         bs.cooldownTimer -= safeDt;
         if (bs.cooldownTimer <= 0 && dist <= bs.slamRadius * 1.15 && enemy.enteredArena) {
           bs.phase = 'windup';
           bs.windupTimer = bs.windupDuration;
-          pauseForBossWindup = true;
+          pauseStandardMovement = true;
         }
       } else if (bs.phase === 'windup') {
-        pauseForBossWindup = true;
+        pauseStandardMovement = true;
         bs.windupTimer -= safeDt;
         if (bs.windupTimer <= 0) {
           bs.phase = 'slam';
           let slamDealt = 0;
           if (dist <= bs.slamRadius + player.radius) {
-            slamDealt = applyDamageToPlayer(player, bs.slamDamage);
-            playerDamageTaken += slamDealt;
+            slamDealt = applyEnemyDamage(bs.slamDamage, null, player.x, player.y, true);
           }
           bossSlamEvent = {
             x: enemy.x,
@@ -293,14 +493,153 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
           enemy.swingTimer = 0;
           enemy.swingProgress = 0;
           bs.phase = 'chase';
-          bs.cooldownTimer = BOSS_CONFIG.slamCooldown;
+          bs.cooldownTimer = bs.isEnraged
+            ? BOSS_CONFIG.enrageSlamCooldown
+            : BOSS_CONFIG.slamCooldown;
+        }
+      }
+    } else if (enemy.archetype === 'ranged' && enemy.rangedState) {
+      pauseStandardMovement = true;
+      const rs = enemy.rangedState;
+      rs.cooldownTimer = Math.max(0, rs.cooldownTimer - safeDt);
+
+      if (rs.phase === 'move') {
+        if (
+          rs.cooldownTimer <= 0 &&
+          enemy.enteredArena &&
+          dist <= RANGED_ENEMY_CONFIG.projectileMaxRange
+        ) {
+          rs.phase = 'windup';
+          rs.windupTimer = rs.windupDuration;
+          rs.aimAngle = Math.atan2(dy, dx);
+          enemy.facingAngle = rs.aimAngle;
+        } else {
+          let vx = 0;
+          let vy = 0;
+          if (!enemy.enteredArena || dist > RANGED_ENEMY_CONFIG.preferredMaxDist) {
+            vx = (dx / dist) * effectiveSpeed;
+            vy = (dy / dist) * effectiveSpeed;
+          } else if (dist < RANGED_ENEMY_CONFIG.preferredMinDist) {
+            vx = -(dx / dist) * effectiveSpeed * 0.75;
+            vy = -(dy / dist) * effectiveSpeed * 0.75;
+          } else {
+            const strafeSign = rs.strafeSign ?? 1;
+            vx = (-dy / dist) * effectiveSpeed * 0.45 * strafeSign;
+            vy = (dx / dist) * effectiveSpeed * 0.45 * strafeSign;
+          }
+
+          for (const other of enemies) {
+            if (other === enemy) continue;
+            const sx = enemy.x - other.x;
+            const sy = enemy.y - other.y;
+            const sdist = Math.hypot(sx, sy);
+            const minSep = (enemy.radius + other.radius) * 0.95;
+            if (sdist > 0.001 && sdist < minSep) {
+              const push = ((minSep - sdist) / minSep) * 110;
+              vx += (sx / sdist) * push;
+              vy += (sy / sdist) * push;
+            }
+          }
+
+          enemy.x += vx * safeDt;
+          enemy.y += vy * safeDt;
+          enemy.walkCycle += safeDt * (5 + effectiveSpeed * 0.04);
+        }
+      } else if (rs.phase === 'windup') {
+        if (rs.windupTimer > 0.15) {
+          rs.aimAngle = Math.atan2(dy, dx);
+        }
+        enemy.facingAngle = rs.aimAngle;
+        rs.windupTimer -= safeDt;
+        if (rs.windupTimer <= 0) {
+          const projSpeed = Math.min(
+            RANGED_ENEMY_CONFIG.projectileSpeedMax,
+            RANGED_ENEMY_CONFIG.projectileSpeedMin + stageIndex * 7
+          );
+          const spawnX = enemy.x + Math.cos(rs.aimAngle) * (enemy.radius + 6);
+          const spawnY = enemy.y + Math.sin(rs.aimAngle) * (enemy.radius + 6);
+          const projDamage = Math.max(
+            1,
+            Math.round(enemy.damage * RANGED_ENEMY_CONFIG.projectileDamageMultiplier)
+          );
+
+          waveState.projectiles.push({
+            x: spawnX,
+            y: spawnY,
+            vx: Math.cos(rs.aimAngle) * projSpeed,
+            vy: Math.sin(rs.aimAngle) * projSpeed,
+            speed: projSpeed,
+            radius: RANGED_ENEMY_CONFIG.projectileRadius,
+            damage: projDamage,
+            element: enemy.element ?? null,
+            traveled: 0,
+            maxRange: RANGED_ENEMY_CONFIG.projectileMaxRange,
+            isBossShot: false,
+          });
+          rangedShots.push({
+            x: spawnX,
+            y: spawnY,
+            element: enemy.element ?? null,
+          });
+          enemy.isSwinging = true;
+          enemy.swingTimer = 0;
+          enemy.swingProgress = 0;
+          rs.phase = 'move';
+          rs.cooldownTimer = RANGED_ENEMY_CONFIG.cooldown;
+        }
+      }
+    } else if (enemy.chargeState) {
+      const cs = enemy.chargeState;
+      if (cs.phase === 'ready') {
+        cs.cooldownTimer = Math.max(0, cs.cooldownTimer - safeDt);
+        if (
+          cs.cooldownTimer <= 0 &&
+          enemy.enteredArena &&
+          dist >= TIER3_CHARGE_CONFIG.minTriggerDist &&
+          dist <= TIER3_CHARGE_CONFIG.maxTriggerDist
+        ) {
+          cs.phase = 'windup';
+          cs.windupTimer = cs.windupDuration;
+          cs.dirX = dx / dist;
+          cs.dirY = dy / dist;
+          cs.hitPlayerThisCharge = false;
+          pauseStandardMovement = true;
+          enemy.facingAngle = Math.atan2(cs.dirY, cs.dirX);
+        }
+      } else if (cs.phase === 'windup') {
+        pauseStandardMovement = true;
+        enemy.facingAngle = Math.atan2(cs.dirY, cs.dirX);
+        cs.windupTimer -= safeDt;
+        if (cs.windupTimer <= 0) {
+          cs.phase = 'charging';
+          cs.chargeTimer = cs.chargeDuration;
+          tier3Charges.push({ x: enemy.x, y: enemy.y });
+        }
+      } else if (cs.phase === 'charging') {
+        pauseStandardMovement = true;
+        enemy.facingAngle = Math.atan2(cs.dirY, cs.dirX);
+        const chargeSpeed = effectiveSpeed * TIER3_CHARGE_CONFIG.speedMultiplier;
+        enemy.x += cs.dirX * chargeSpeed * safeDt;
+        enemy.y += cs.dirY * chargeSpeed * safeDt;
+        enemy.walkCycle += safeDt * (8 + chargeSpeed * 0.03);
+
+        const cDist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+        if (!cs.hitPlayerThisCharge && cDist <= enemy.radius + player.radius + 6) {
+          const dealt = applyEnemyDamage(enemy.damage, enemy.element, player.x, player.y, true);
+          if (dealt > 0) {
+            cs.hitPlayerThisCharge = true;
+          }
+        }
+
+        cs.chargeTimer -= safeDt;
+        if (cs.chargeTimer <= 0) {
+          cs.phase = 'ready';
+          cs.cooldownTimer = TIER3_CHARGE_CONFIG.cooldown;
         }
       }
     }
 
-    if (!pauseForBossWindup) {
-      const slowMult = (enemy.slowTimer || 0) > 0 ? (enemy.slowFactor ?? 0.65) : 1;
-      const effectiveSpeed = enemy.moveSpeed * slowMult;
+    if (!pauseStandardMovement) {
       const stopDist = (enemy.radius + player.radius) * 0.85;
 
       let vx = 0;
@@ -338,14 +677,79 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
       enemy.y = Math.max(PLAYABLE_MIN_Y, Math.min(PLAYABLE_MAX_Y, enemy.y));
     }
 
-    const canMeleeAttack = !enemy.isBoss || enemy.bossState?.phase === 'chase';
-    if (canMeleeAttack && dist <= enemy.radius + player.radius + 6 && enemy.attackCooldownTimer <= 0) {
-      const dealt = applyDamageToPlayer(player, enemy.damage);
-      playerDamageTaken += dealt;
+    const canMeleeAttack =
+      enemy.archetype !== 'ranged' &&
+      (!enemy.isBoss || enemy.bossState?.phase === 'chase') &&
+      enemy.chargeState?.phase !== 'windup' &&
+      enemy.chargeState?.phase !== 'charging';
+
+    const attackDist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+    if (canMeleeAttack && attackDist <= enemy.radius + player.radius + 6 && enemy.attackCooldownTimer <= 0) {
+      applyEnemyDamage(enemy.damage, enemy.element, player.x, player.y, true);
       enemy.attackCooldownTimer = enemy.isBoss ? 1.0 : 0.95;
       enemy.isSwinging = true;
       enemy.swingTimer = 0;
       enemy.swingProgress = 0;
+    }
+  }
+
+  for (let i = waveState.projectiles.length - 1; i >= 0; i--) {
+    const proj = waveState.projectiles[i];
+    if (!proj) {
+      waveState.projectiles.splice(i, 1);
+      continue;
+    }
+
+    const stepX = proj.vx * safeDt;
+    const stepY = proj.vy * safeDt;
+    proj.x += stepX;
+    proj.y += stepY;
+    proj.traveled += Math.hypot(stepX, stepY);
+
+    if (!player.isDashing) {
+      const pDist = Math.hypot(player.x - proj.x, player.y - proj.y);
+      if (pDist <= proj.radius + player.radius * 0.78) {
+        applyEnemyDamage(proj.damage, proj.element, player.x, player.y, true);
+        waveState.projectiles.splice(i, 1);
+        continue;
+      }
+    }
+
+    const outOfArena =
+      proj.x < -30 || proj.x > ARENA_WIDTH + 30 || proj.y < -30 || proj.y > ARENA_HEIGHT + 30;
+    if (proj.traveled >= proj.maxRange || outOfArena) {
+      if (
+        proj.traveled >= proj.maxRange &&
+        stageIndex >= PUDDLE_CONFIG.minStageIndex &&
+        proj.element
+      ) {
+        waveState.puddles.push(createPuddle(proj.x, proj.y, proj.element, stageNumber));
+      }
+      waveState.projectiles.splice(i, 1);
+    }
+  }
+
+  for (let i = waveState.puddles.length - 1; i >= 0; i--) {
+    const puddle = waveState.puddles[i];
+    if (!puddle) {
+      waveState.puddles.splice(i, 1);
+      continue;
+    }
+
+    puddle.age += safeDt;
+    puddle.tickTimer = Math.max(0, (puddle.tickTimer || 0) - safeDt);
+
+    if (puddle.age >= puddle.duration) {
+      waveState.puddles.splice(i, 1);
+      continue;
+    }
+
+    const distToPlayer = Math.hypot(player.x - puddle.x, player.y - puddle.y);
+    if (distToPlayer <= puddle.radius + player.radius * 0.5 && puddle.tickTimer <= 0) {
+      const dealt = applyEnemyDamage(puddle.damage, puddle.element, player.x, player.y, false);
+      if (dealt > 0) {
+        puddle.tickTimer = PUDDLE_CONFIG.tickInterval;
+      }
     }
   }
 
@@ -361,5 +765,13 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
     playerDamageTaken,
     bossSlamEvent,
     stageCleared,
+    projectiles: waveState.projectiles,
+    puddles: waveState.puddles,
+    rangedShots,
+    tier3Charges,
+    bossEnragedEvent,
+    bossRingEvent,
+    weaknessHits,
+    debuffEvents,
   };
 }

@@ -10,6 +10,7 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.PASSIVE,
     scaleStat: 'force',
     scaleLabel: 'Escala com Força',
+    weaknessElement: 'lightning',
     color: '#94a3b8',
     icon: '🛡️',
     shortDesc: 'Aumenta a Vida Máxima (e cura a diferença) além de ampliar o empurrão físico.',
@@ -25,6 +26,7 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.PASSIVE,
     scaleStat: 'speed',
     scaleLabel: 'Escala com Velocidade',
+    weaknessElement: 'ice',
     color: '#facc15',
     icon: '⚡',
     shortDesc: 'Acelera o ritmo dos golpes físicos reduzindo o tempo de recarga.',
@@ -40,6 +42,7 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.PASSIVE,
     scaleStat: 'force',
     scaleLabel: 'Escala com Força',
+    weaknessElement: 'fire',
     color: '#fb7185',
     icon: '🌀',
     shortDesc: 'Estica os braços no golpe físico aumentando alcance e abertura do arco.',
@@ -55,6 +58,7 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.PASSIVE,
     scaleStat: 'speed',
     scaleLabel: 'Escala com Velocidade',
+    weaknessElement: 'lightning',
     color: '#a78bfa',
     icon: '👻',
     shortDesc: 'Torna o dash mais longo e frequente para atravessar cercos inimigos.',
@@ -70,13 +74,14 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.PASSIVE,
     scaleStat: 'regen',
     scaleLabel: 'Escala com Regeneração',
+    weaknessElement: 'poison',
     color: '#34d399',
     icon: '🐢',
     shortDesc: 'Cria uma carapaça resistente que amortece todo dano sofrido.',
     describeEffect(stats) {
       const regen = stats?.regen ?? 1;
-      const drPct = Math.min(40, Math.round(8 + regen * 2.5));
-      return `Reduz todo dano recebido em ${drPct}% (máximo de 40%).`;
+      const drPct = Math.min(30, +(6 + regen * 2.2).toFixed(1));
+      return `Reduz todo dano recebido em ${drPct}% (máximo de 30%).`;
     },
   }),
   Object.freeze({
@@ -85,6 +90,7 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.ON_HIT,
     scaleStat: 'force',
     scaleLabel: 'Escala com Força',
+    weaknessElement: 'ice',
     color: '#f97316',
     icon: '🔥',
     shortDesc: 'Incendeia inimigos atingidos pelo golpe físico com dano contínuo.',
@@ -100,6 +106,7 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.ON_HIT,
     scaleStat: 'speed',
     scaleLabel: 'Escala com Velocidade',
+    weaknessElement: 'poison',
     color: '#38bdf8',
     icon: '🌩️',
     shortDesc: 'Dispara arcos elétricos para inimigos próximos ao acertar um golpe.',
@@ -115,12 +122,13 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.ON_HIT,
     scaleStat: 'regen',
     scaleLabel: 'Escala com Regeneração',
+    weaknessElement: 'fire',
     color: '#ef4444',
     icon: '🩸',
     shortDesc: 'Drena vitalidade dos inimigos atingidos a cada golpe físico.',
     describeEffect(stats) {
       const regen = stats?.regen ?? 1;
-      const heal = (2 + regen * 1.1).toFixed(1);
+      const heal = (1.2 + regen * 0.65).toFixed(1);
       return `Recupera ${heal} de HP por inimigo atingido (máx. 3 ativações por golpe).`;
     },
   }),
@@ -130,6 +138,7 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.ON_HIT,
     scaleStat: 'force',
     scaleLabel: 'Escala com Força',
+    weaknessElement: 'poison',
     color: '#d97706',
     icon: '💥',
     shortDesc: 'A cada 3º golpe físico, libera uma onda de choque 360° devastadora.',
@@ -145,6 +154,7 @@ export const CANDIES = Object.freeze([
     group: CANDY_GROUPS.ON_HIT,
     scaleStat: 'regen',
     scaleLabel: 'Escala com Regeneração',
+    weaknessElement: 'fire',
     color: '#67e8f9',
     icon: '❄️',
     shortDesc: 'Congela parcialmente os alvos atingidos reduzindo a velocidade deles.',

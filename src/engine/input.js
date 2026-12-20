@@ -17,6 +17,7 @@ export function createInputController(canvas) {
   let attackPressed = false;
   let dashPressed = false;
   let pausePressed = false;
+  let interactPressed = false;
 
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -75,6 +76,17 @@ export function createInputController(canvas) {
     if (code === 'Escape' || code === 'KeyP' || key === 'escape' || key === 'p') {
       if (!e.repeat) {
         pausePressed = true;
+      }
+    }
+
+    const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
+    if (
+      (code === 'KeyE' || key === 'e') &&
+      !isFormElement(e.target) &&
+      !isFormElement(activeElement)
+    ) {
+      if (!e.repeat) {
+        interactPressed = true;
       }
     }
   }
@@ -201,12 +213,14 @@ export function createInputController(canvas) {
     attackPressed = false;
     dashPressed = false;
     pausePressed = false;
+    interactPressed = false;
   }
 
   function consumeFrameActions() {
     attackPressed = false;
     dashPressed = false;
     pausePressed = false;
+    interactPressed = false;
   }
 
   function getState() {
@@ -220,6 +234,7 @@ export function createInputController(canvas) {
       attackDown: mouseAttackDown || keyAttackDown,
       dashPressed,
       pausePressed,
+      interactPressed,
     };
   }
 

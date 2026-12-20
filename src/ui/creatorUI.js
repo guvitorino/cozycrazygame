@@ -1,4 +1,5 @@
 import {
+  ELEMENT_METADATA,
   MONSTER_COLORS,
   MONSTER_PARTS,
   buildMonsterAppearance,
@@ -6,6 +7,7 @@ import {
 } from '../config/contract.js';
 import { drawRandomAvailableCandy, getCandyById } from '../config/candies.js';
 import { drawMonster } from '../render/monsterRenderer.js';
+import { createIconEl, getCandyIconName, getElementIconName } from './icons.js';
 
 const COLOR_DISPLAY = Object.freeze({
   red: { label: 'Rubro', hex: '#ef4444' },
@@ -74,6 +76,14 @@ function randomInt(maxExclusive) {
   return Math.floor(Math.random() * maxExclusive);
 }
 
+function setButtonIconLabel(btn, iconName, labelText, iconSize = 16) {
+  if (!btn) return;
+  btn.replaceChildren(
+    createIconEl(iconName, { size: iconSize }),
+    document.createTextNode(labelText)
+  );
+}
+
 /**
  * Controlador da tela inicial e criador modular de monstro (`TITLE_CREATOR`).
  */
@@ -89,6 +99,10 @@ export function createCreatorUI({ onStartRun, onUiAction } = {}) {
   const drawCandyBtn = document.getElementById('btn-draw-starter-candy');
   const startRunBtn = document.getElementById('btn-start-run');
 
+  setButtonIconLabel(randomizeBtn, 'dice', 'Aleatório', 16);
+  setButtonIconLabel(drawCandyBtn, 'candy', 'Sortear Bala Inicial', 16);
+  setButtonIconLabel(startRunBtn, 'swords', 'Iniciar Rebelião', 18);
+
   const selection = {
     colorIndex: MONSTER_COLORS.indexOf('red'),
     bodyIndex: 1,
@@ -100,6 +114,7 @@ export function createCreatorUI({ onStartRun, onUiAction } = {}) {
   };
 
   let starterCandyId = null;
+  let hasDrawnStarterCandy = false;
   let animTime = 0;
 
   const valueEls = {};
@@ -129,39 +144,79 @@ export function createCreatorUI({ onStartRun, onUiAction } = {}) {
     if (!candy) {
       if (candyBoxEl) {
         candyBoxEl.style.borderColor = '';
+        candyBoxEl.classList.remove('candy-drawn');
       }
       const placeholder = document.createElement('span');
       placeholder.className = 'candy-placeholder';
-      placeholder.textContent = '🍬 Sorteie sua bala inicial misteriosa ou inicie para revelar!';
+      placeholder.append(
+        createIconEl('candy', { size: 15 }),
+        document.createTextNode('Sorteie sua bala inicial misteriosa ou inicie para revelar!')
+      );
       candyPreviewEl.appendChild(placeholder);
       return;
     }
 
     if (candyBoxEl) {
       candyBoxEl.style.borderColor = candy.color;
+      candyBoxEl.classList.remove('candy-drawn');
+      void candyBoxEl.offsetWidth;
+      candyBoxEl.classList.add('candy-drawn');
     }
 
     const titleRow = document.createElement('strong');
+    titleRow.className = 'candy-starter-title';
     titleRow.style.color = candy.color;
-    titleRow.textContent = `${candy.icon} ${candy.name}`;
+    titleRow.append(
+      createIconEl(getCandyIconName(candy.id), { size: 16 }),
+      document.createTextNode(candy.name)
+    );
 
     const scaleRow = document.createElement('span');
-    scaleRow.style.fontSize = '0.72rem';
-    scaleRow.style.color = '#a5f3fc';
+    scaleRow.style.fontSize = '0.71rem';
+    scaleRow.style.color = '#fbbf24';
+    scaleRow.style.fontWeight = '800';
     scaleRow.textContent = candy.scaleLabel;
 
     const descRow = document.createElement('span');
-    descRow.style.fontSize = '0.75rem';
-    descRow.style.color = '#f5f3ff';
+    descRow.style.fontSize = '0.74rem';
+    descRow.style.color = '#f8f1e5';
     descRow.textContent = candy.describeEffect(createDefaultStats());
 
     candyPreviewEl.append(titleRow, scaleRow, descRow);
+
+    const elem = candy.weaknessElement ? ELEMENT_METADATA[candy.weaknessElement] : null;
+    if (elem) {
+      const weaknessBadge = document.createElement('span');
+      weaknessBadge.className = 'candy-weakness-badge';
+      weaknessBadge.dataset.weakness = elem.key;
+      weaknessBadge.append(
+        createIconEl('warning', { size: 13 }),
+        document.createTextNode('Fraqueza da Run: '),
+        createIconEl(getElementIconName(elem.key), { size: 13 }),
+        document.createTextNode(`${elem.label} (+60% dano)`)
+      );
+      weaknessBadge.style.color = elem.color;
+      weaknessBadge.style.backgroundColor = elem.bgColor;
+      weaknessBadge.style.borderColor = elem.borderColor;
+      candyPreviewEl.appendChild(weaknessBadge);
+    }
   }
 
   function drawStarterCandy(emitAction = true) {
+    if (hasDrawnStarterCandy) {
+      return null;
+    }
     const drawn = drawRandomAvailableCandy([]);
     if (!drawn) return null;
     starterCandyId = drawn.id;
+    hasDrawnStarterCandy = true;
+    if (drawCandyBtn) {
+      drawCandyBtn.disabled = true;
+      drawCandyBtn.replaceChildren(
+        createIconEl('check', { size: 15 }),
+        document.createTextNode('Bala Sorteada')
+      );
+    }
     renderCandyPreview();
     if (emitAction) {
       onUiAction?.('draw_candy');
@@ -230,7 +285,7 @@ export function createCreatorUI({ onStartRun, onUiAction } = {}) {
     const prevBtn = document.createElement('button');
     prevBtn.type = 'button';
     prevBtn.className = 'creator-arrow-btn';
-    prevBtn.textContent = '<';
+    prevBtn.appendChild(createIconEl('chevronLeft', { size: 15 }));
     prevBtn.setAttribute('aria-label', `${label} anterior`);
     prevBtn.addEventListener('click', () => {
       onStep(-1);
@@ -244,7 +299,7 @@ export function createCreatorUI({ onStartRun, onUiAction } = {}) {
     const nextBtn = document.createElement('button');
     nextBtn.type = 'button';
     nextBtn.className = 'creator-arrow-btn';
-    nextBtn.textContent = '>';
+    nextBtn.appendChild(createIconEl('chevronRight', { size: 15 }));
     nextBtn.setAttribute('aria-label', `Próximo ${label}`);
     nextBtn.addEventListener('click', () => {
       onStep(1);
@@ -261,7 +316,6 @@ export function createCreatorUI({ onStartRun, onUiAction } = {}) {
     controlsEl.replaceChildren();
     colorButtons.length = 0;
 
-    // Seletor de cor (ocupa a largura das 2 colunas no topo ou primeira célula)
     const colorRow = document.createElement('div');
     colorRow.className = 'creator-control-row';
     colorRow.style.gridColumn = '1 / -1';
@@ -374,21 +428,34 @@ export function createCreatorUI({ onStartRun, onUiAction } = {}) {
 
   function renderRecordsBanner(records) {
     if (!bestRecordEl) return;
+    bestRecordEl.replaceChildren();
+
     if (!records || !records.totalRuns) {
-      bestRecordEl.textContent =
-        '📜 Nenhuma rebelião registrada ainda — personalize seu monstro e conquiste as 10 arenas!';
+      const pill = document.createElement('span');
+      pill.className = 'record-pill';
+      pill.append(
+        createIconEl('scroll', { size: 13 }),
+        document.createTextNode('Nenhuma rebelião registrada — personalize seu monstro e conquiste as 10 arenas!')
+      );
+      bestRecordEl.appendChild(pill);
       return;
     }
 
-    const parts = [
-      `🏆 Melhor Fase: ${records.bestStage ?? 0}/10`,
-      `👾 Recorde de Abates: ${records.bestKills ?? 0}`,
-      `👑 Vitórias: ${records.victories ?? 0}/${records.totalRuns}`,
+    const items = [
+      { icon: 'trophy', text: `Melhor Fase: ${records.bestStage ?? 0}/10` },
+      { icon: 'skull', text: `Recorde de Abates: ${records.bestKills ?? 0}` },
+      { icon: 'crown', text: `Vitórias: ${records.victories ?? 0}/${records.totalRuns}` },
     ];
     if (Number.isFinite(records.fastestVictorySec)) {
-      parts.push(`⏱️ Melhor Tempo: ${formatDuration(records.fastestVictorySec)}`);
+      items.push({ icon: 'clock', text: `Melhor Tempo: ${formatDuration(records.fastestVictorySec)}` });
     }
-    bestRecordEl.textContent = parts.join(' • ');
+
+    for (const item of items) {
+      const pill = document.createElement('span');
+      pill.className = 'record-pill';
+      pill.append(createIconEl(item.icon, { size: 13 }), document.createTextNode(item.text));
+      bestRecordEl.appendChild(pill);
+    }
   }
 
   function updatePreview(dt = 0.016) {
@@ -429,6 +496,11 @@ export function createCreatorUI({ onStartRun, onUiAction } = {}) {
 
   function show(records) {
     starterCandyId = null;
+    hasDrawnStarterCandy = false;
+    if (drawCandyBtn) {
+      drawCandyBtn.disabled = false;
+      setButtonIconLabel(drawCandyBtn, 'candy', 'Sortear Bala Inicial', 16);
+    }
     renderCandyPreview();
     renderRecordsBanner(records);
     if (screenEl) {

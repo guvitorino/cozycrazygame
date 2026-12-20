@@ -2,10 +2,16 @@ import {
   ARENA_WIDTH,
   ARENA_HEIGHT,
   ARENA_PADDING,
+  ELEMENTAL_DEBUFFS,
   PLAYER_BASE,
+  SSJ_MAX_LEVEL,
+  SSJ_TIERS,
   STAT_MIN,
   STAT_MAX,
+  WEAKNESS_DAMAGE_MULTIPLIER,
+  WEAKNESS_DEBUFF_MULTIPLIER,
 } from '../config/contract.js';
+import { getCandyById } from '../config/candies.js';
 
 const PLAYABLE_MIN_X = ARENA_PADDING;
 const PLAYABLE_MAX_X = ARENA_WIDTH - ARENA_PADDING;
@@ -39,19 +45,27 @@ function normalizeCandyIds(candies) {
   return result;
 }
 
+function clampSsjLevel(ssjLevel) {
+  const n = Number(ssjLevel);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(SSJ_MAX_LEVEL, Math.round(n)));
+}
+
 /**
- * Calcula os atributos derivados do jogador a partir de { speed, force, regen } e balas passivas.
+ * Calcula os atributos derivados do jogador a partir de { speed, force, regen }, balas passivas e nível SSJ.
  *
  * @param {{ speed: number, force: number, regen: number }} stats
  * @param {Array<string | { id: string }>} [candies=[]]
+ * @param {number} [ssjLevel=0]
  */
-export function computeDerivedPlayerStats(stats, candies = []) {
+export function computeDerivedPlayerStats(stats, candies = [], ssjLevel = 0) {
   const clean = sanitizeCombatStats(stats);
   const owned = new Set(normalizeCandyIds(candies));
+  const cleanSsj = clampSsjLevel(ssjLevel);
 
   let maxHp = PLAYER_BASE.maxHp;
-  const moveSpeed = PLAYER_BASE.baseMoveSpeed + (clean.speed - 1) * PLAYER_BASE.speedPerLevel;
-  const attackDamage = PLAYER_BASE.baseDamage + (clean.force - 1) * PLAYER_BASE.damagePerLevel;
+  let moveSpeed = PLAYER_BASE.baseMoveSpeed + (clean.speed - 1) * PLAYER_BASE.speedPerLevel;
+  let attackDamage = PLAYER_BASE.baseDamage + (clean.force - 1) * PLAYER_BASE.damagePerLevel;
   const regenPerSec = PLAYER_BASE.baseRegen + (clean.regen - 1) * PLAYER_BASE.regenPerLevel;
 
   let attackCooldown = PLAYER_BASE.attackCooldown;
@@ -85,7 +99,18 @@ export function computeDerivedPlayerStats(stats, candies = []) {
   }
 
   if (owned.has('candy_shell')) {
-    damageReduction = Math.min(0.40, (8 + clean.regen * 2.5) / 100);
+    damageReduction = Math.min(0.30, (6 + clean.regen * 2.2) / 100);
+  }
+
+  const ssjTier = cleanSsj >= 1 ? SSJ_TIERS[cleanSsj] : null;
+  if (ssjTier) {
+    moveSpeed *= ssjTier.speedMult;
+    attackDamage = Math.round(attackDamage * ssjTier.damageMult);
+    attackCooldown = Math.max(0.11, attackCooldown * ssjTier.attackCooldownMult);
+    attackRange = Math.round(attackRange * ssjTier.rangeMult);
+    attackArcDeg = Math.round(attackArcDeg * ssjTier.arcMult);
+  } else {
+    attackCooldown = Math.max(0.14, attackCooldown);
   }
 
   const attackArcRad = (attackArcDeg * Math.PI) / 180;
@@ -95,7 +120,7 @@ export function computeDerivedPlayerStats(stats, candies = []) {
     moveSpeed,
     attackDamage,
     regenPerSec,
-    attackCooldown: Math.max(0.14, attackCooldown),
+    attackCooldown,
     attackRange,
     attackArcDeg,
     attackArcRad,
@@ -103,7 +128,7 @@ export function computeDerivedPlayerStats(stats, candies = []) {
     dashDistance,
     dashDuration,
     dashCooldown,
-    damageReduction: Math.min(0.40, Math.max(0, damageReduction)),
+    damageReduction: Math.min(0.30, Math.max(0, damageReduction)),
   };
 }
 
@@ -113,11 +138,15 @@ export function computeDerivedPlayerStats(stats, candies = []) {
  * @param {Object} appearance
  * @param {{ speed: number, force: number, regen: number }} stats
  * @param {Array<string | { id: string }>} [candies=[]]
+ * @param {{ weaknessElement?: string | null, ssjLevel?: number }} [options={}]
  */
-export function createPlayer(appearance, stats, candies = []) {
+export function createPlayer(appearance, stats, candies = [], options = {}) {
   const cleanStats = sanitizeCombatStats(stats);
   const candyIds = normalizeCandyIds(candies);
-  const derived = computeDerivedPlayerStats(cleanStats, candyIds);
+  const ssjLevel = clampSsjLevel(options?.ssjLevel ?? 0);
+  const derived = computeDerivedPlayerStats(cleanStats, candyIds, ssjLevel);
+  const weaknessElement =
+    options?.weaknessElement ?? getCandyById(candyIds[0])?.weaknessElement ?? null;
 
   return {
     x: ARENA_WIDTH / 2,
@@ -140,8 +169,21 @@ export function createPlayer(appearance, stats, candies = []) {
     attackCooldownTimer: 0,
     invulnTimer: 0,
     hitFlashTimer: 0,
+    weaknessElement,
+    ssjLevel,
+    deathAnimProgress: 0,
     burnTimer: 0,
+    burnDps: 0,
+    burnTickAccum: 0,
+    burnEventTimer: 0,
     slowTimer: 0,
+    slowFactor: 1,
+    poisonTimer: 0,
+    poisonDps: 0,
+    poisonTickAccum: 0,
+    poisonEventTimer: 0,
+    lightningFlashTimer: 0,
+    lastDamageMeta: null,
     tierIndex: 0,
     isBoss: false,
     hp: derived.maxHp,
@@ -155,18 +197,30 @@ export function createPlayer(appearance, stats, candies = []) {
 }
 
 /**
- * Sincroniza atributos, balas e Vida Máxima do jogador após upgrades ou recompensas.
+ * Sincroniza atributos, balas, nível SSJ e Vida Máxima do jogador após upgrades ou transformações.
  *
  * @param {Object} player
  * @param {{ speed: number, force: number, regen: number }} stats
  * @param {Array<string | { id: string }>} candies
+ * @param {{ weaknessElement?: string | null, ssjLevel?: number }} [options={}]
  */
-export function syncPlayerWithState(player, stats, candies) {
+export function syncPlayerWithState(player, stats, candies, options = {}) {
   const oldMaxHp = player.maxHp;
   player.stats = sanitizeCombatStats(stats);
   player.candies = normalizeCandyIds(candies);
 
-  const derived = computeDerivedPlayerStats(player.stats, player.candies);
+  if (options?.ssjLevel !== undefined) {
+    player.ssjLevel = clampSsjLevel(options.ssjLevel);
+  } else {
+    player.ssjLevel = clampSsjLevel(player.ssjLevel ?? 0);
+  }
+
+  if (!player.weaknessElement) {
+    player.weaknessElement =
+      options?.weaknessElement ?? getCandyById(player.candies[0])?.weaknessElement ?? null;
+  }
+
+  const derived = computeDerivedPlayerStats(player.stats, player.candies, player.ssjLevel);
   player.derived = derived;
   player.maxHp = derived.maxHp;
   player.dashCooldownTotal = derived.dashCooldown;
@@ -179,7 +233,7 @@ export function syncPlayerWithState(player, stats, candies) {
 }
 
 /**
- * Atualiza movimento, dash, regeneração passiva e disparo do golpe físico em arco.
+ * Atualiza movimento, dash, regeneração passiva, debuffs elementais e golpe físico em arco.
  *
  * @param {Object} player
  * @param {{ moveX: number, moveY: number, mouseX: number, mouseY: number, attackPressed: boolean, attackDown: boolean, dashPressed: boolean }} inputState
@@ -192,9 +246,94 @@ export function updatePlayer(player, inputState, dt) {
   player.hitFlashTimer = Math.max(0, player.hitFlashTimer - safeDt);
   player.attackCooldownTimer = Math.max(0, player.attackCooldownTimer - safeDt);
   player.dashCooldownTimer = Math.max(0, player.dashCooldownTimer - safeDt);
+  player.lightningFlashTimer = Math.max(0, (player.lightningFlashTimer || 0) - safeDt);
+
+  const slowMult = (player.slowTimer || 0) > 0 ? (player.slowFactor ?? 0.72) : 1;
+  if ((player.slowTimer || 0) > 0) {
+    player.slowTimer = Math.max(0, player.slowTimer - safeDt);
+    if (player.slowTimer === 0) {
+      player.slowFactor = 1;
+    }
+  }
+
+  // Captura fração de veneno ativa neste passo para modular a regeneração passiva
+  const poisonActiveBefore = player.poisonTimer || 0;
+  const poisonFraction =
+    poisonActiveBefore > 0 && safeDt > 0 ? Math.min(1, poisonActiveBefore / safeDt) : 0;
+  const regenMult =
+    1 - poisonFraction * (1 - ELEMENTAL_DEBUFFS.poison.regenMultiplier);
+
+  // DOT de Queimadura (ignora i-frames, sem disparar invulnTimer)
+  let burnTickDamage = 0;
+  if ((player.burnTimer || 0) > 0) {
+    const stepDt = Math.min(safeDt, player.burnTimer);
+    player.burnTimer = Math.max(0, player.burnTimer - safeDt);
+
+    if (player.hp > 0) {
+      const rawBurn = (player.burnDps || 0) * stepDt;
+      const wasAlive = player.hp > 0;
+      player.hp = Math.max(0, player.hp - rawBurn);
+
+      player.burnTickAccum = (player.burnTickAccum || 0) + rawBurn;
+      player.burnEventTimer = (player.burnEventTimer || 0) + stepDt;
+
+      const diedFromBurn = wasAlive && player.hp <= 0;
+      if (diedFromBurn || player.burnEventTimer >= 0.45 || player.burnTimer === 0) {
+        let rounded = Math.round(player.burnTickAccum);
+        if (diedFromBurn && rounded <= 0 && player.burnTickAccum > 0) {
+          rounded = 1;
+        }
+        if (rounded > 0) {
+          burnTickDamage = rounded;
+        }
+        player.burnTickAccum = 0;
+        player.burnEventTimer = 0;
+      }
+    }
+
+    if (player.burnTimer === 0) {
+      player.burnDps = 0;
+    }
+  }
+
+  // DOT de Veneno (ignora i-frames, sem disparar invulnTimer)
+  let poisonTickDamage = 0;
+  if ((player.poisonTimer || 0) > 0) {
+    const stepDt = Math.min(safeDt, player.poisonTimer);
+    player.poisonTimer = Math.max(0, player.poisonTimer - safeDt);
+
+    if (player.hp > 0) {
+      const rawPoison = (player.poisonDps || 0) * stepDt;
+      const wasAlive = player.hp > 0;
+      player.hp = Math.max(0, player.hp - rawPoison);
+
+      player.poisonTickAccum = (player.poisonTickAccum || 0) + rawPoison;
+      player.poisonEventTimer = (player.poisonEventTimer || 0) + stepDt;
+
+      const diedFromPoison = wasAlive && player.hp <= 0;
+      if (diedFromPoison || player.poisonEventTimer >= 0.45 || player.poisonTimer === 0) {
+        let rounded = Math.round(player.poisonTickAccum);
+        if (diedFromPoison && rounded <= 0 && player.poisonTickAccum > 0) {
+          rounded = 1;
+        }
+        if (rounded > 0) {
+          poisonTickDamage = rounded;
+        }
+        player.poisonTickAccum = 0;
+        player.poisonEventTimer = 0;
+      }
+    }
+
+    if (player.poisonTimer === 0) {
+      player.poisonDps = 0;
+    }
+  }
 
   if (player.hp > 0 && player.hp < player.maxHp) {
-    player.hp = Math.min(player.maxHp, player.hp + player.derived.regenPerSec * safeDt);
+    player.hp = Math.min(
+      player.maxHp,
+      player.hp + player.derived.regenPerSec * regenMult * safeDt
+    );
   }
 
   if (typeof inputState?.mouseX === 'number' && typeof inputState?.mouseY === 'number') {
@@ -238,9 +377,10 @@ export function updatePlayer(player, inputState, dt) {
     }
   } else if (moveX !== 0 || moveY !== 0) {
     const len = Math.hypot(moveX, moveY) || 1;
-    player.x += (moveX / len) * player.derived.moveSpeed * safeDt;
-    player.y += (moveY / len) * player.derived.moveSpeed * safeDt;
-    player.walkCycle += safeDt * (8 + player.stats.speed * 0.6);
+    const effectiveMoveSpeed = player.derived.moveSpeed * slowMult;
+    player.x += (moveX / len) * effectiveMoveSpeed * safeDt;
+    player.y += (moveY / len) * effectiveMoveSpeed * safeDt;
+    player.walkCycle += safeDt * (8 + player.stats.speed * 0.6) * slowMult;
   } else {
     player.walkCycle = 0;
   }
@@ -288,26 +428,93 @@ export function updatePlayer(player, inputState, dt) {
     startedSwing,
     startedDash,
     swingEvent,
+    burnTickDamage,
+    poisonTickDamage,
   };
 }
 
 /**
- * Aplica dano bruto ao jogador respeitando i-frames do dash/hit e redução de dano.
+ * Aplica dano bruto ao jogador respeitando i-frames, fraqueza elemental, debuffs e redução de dano.
  *
  * @param {Object} player
  * @param {number} rawDamage
+ * @param {{ element?: string | null, stageNumber?: number, ignoreInvuln?: boolean, triggerInvuln?: boolean, out?: Object | null }} [options={}]
  * @returns {number} dano efetivamente sofrido
  */
-export function applyDamageToPlayer(player, rawDamage) {
-  if (!player || player.hp <= 0 || rawDamage <= 0) return 0;
-  if (player.isDashing || player.invulnTimer > 0) return 0;
+export function applyDamageToPlayer(player, rawDamage, options = {}) {
+  const {
+    element = null,
+    stageNumber = 1,
+    ignoreInvuln = false,
+    triggerInvuln = true,
+    out = null,
+  } = options || {};
 
-  const reduction = Math.min(0.40, Math.max(0, player.derived?.damageReduction ?? 0));
-  const actualDamage = Math.max(1, Math.round(rawDamage * (1 - reduction)));
+  if (!player || player.hp <= 0 || rawDamage <= 0) return 0;
+  if (!ignoreInvuln && (player.isDashing || player.invulnTimer > 0)) return 0;
+
+  const isWeakness = Boolean(
+    element && player.weaknessElement && element === player.weaknessElement
+  );
+  const damageMult = isWeakness ? WEAKNESS_DAMAGE_MULTIPLIER : 1;
+  const debuffMult = isWeakness ? WEAKNESS_DEBUFF_MULTIPLIER : 1;
+
+  let scaledDamage = rawDamage * damageMult;
+  if (element === 'lightning') {
+    const shockBonus = ELEMENTAL_DEBUFFS.lightning.bonusDamageRatio * debuffMult;
+    scaledDamage *= 1 + shockBonus;
+    player.lightningFlashTimer = Math.max(
+      player.lightningFlashTimer || 0,
+      ELEMENTAL_DEBUFFS.lightning.flashDuration * debuffMult
+    );
+  }
+
+  const reduction = Math.min(0.30, Math.max(0, player.derived?.damageReduction ?? 0));
+  const actualDamage = Math.max(1, Math.round(scaledDamage * (1 - reduction)));
 
   player.hp = Math.max(0, player.hp - actualDamage);
-  player.invulnTimer = PLAYER_BASE.hurtInvulnDuration;
   player.hitFlashTimer = 0.16;
+  if (triggerInvuln) {
+    player.invulnTimer = PLAYER_BASE.hurtInvulnDuration;
+  }
+
+  if (element === 'fire') {
+    const dps =
+      (ELEMENTAL_DEBUFFS.fire.baseDps + stageNumber * ELEMENTAL_DEBUFFS.fire.dpsPerStage) *
+      debuffMult;
+    player.burnDps = Math.max(player.burnDps || 0, dps);
+    player.burnTimer = Math.max(
+      player.burnTimer || 0,
+      ELEMENTAL_DEBUFFS.fire.duration * debuffMult
+    );
+  } else if (element === 'ice') {
+    const slowRatio = Math.min(0.55, ELEMENTAL_DEBUFFS.ice.slowRatio * debuffMult);
+    player.slowFactor = Math.min(player.slowFactor ?? 1, 1 - slowRatio);
+    player.slowTimer = Math.max(
+      player.slowTimer || 0,
+      ELEMENTAL_DEBUFFS.ice.duration * debuffMult
+    );
+  } else if (element === 'poison') {
+    const dps =
+      (ELEMENTAL_DEBUFFS.poison.baseDps + stageNumber * ELEMENTAL_DEBUFFS.poison.dpsPerStage) *
+      debuffMult;
+    player.poisonDps = Math.max(player.poisonDps || 0, dps);
+    player.poisonTimer = Math.max(
+      player.poisonTimer || 0,
+      ELEMENTAL_DEBUFFS.poison.duration * debuffMult
+    );
+  }
+
+  const meta = {
+    actualDamage,
+    isWeakness,
+    element: element || null,
+    appliedDebuff: element || null,
+  };
+  player.lastDamageMeta = meta;
+  if (out && typeof out === 'object') {
+    Object.assign(out, meta);
+  }
 
   return actualDamage;
 }

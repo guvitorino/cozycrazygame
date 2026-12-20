@@ -1,10 +1,19 @@
 import { CANDY_GROUPS } from '../config/candies.js';
+import { createIconEl, getCandyIconName } from './icons.js';
 
 function formatDuration(totalSeconds) {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return '0m 00s';
   const mins = Math.floor(totalSeconds / 60);
   const secs = Math.floor(totalSeconds % 60);
   return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
+function setBtnLabelWithKbd(btn, label, kbdText = 'Enter') {
+  if (!btn) return;
+  const kbd = document.createElement('kbd');
+  kbd.className = 'btn-kbd';
+  kbd.textContent = kbdText;
+  btn.replaceChildren(document.createTextNode(`${label} `), kbd);
 }
 
 /**
@@ -23,12 +32,14 @@ export function createNarrativeUI() {
   const rewardNarrativeEl = document.getElementById('reward-narrative-text');
   const rewardCandyCardEl = document.getElementById('reward-candy-card');
   const rewardCandyTypeEl = document.getElementById('reward-candy-type');
+  const rewardCandyEmblemEl = document.getElementById('reward-candy-emblem');
   const rewardCandyNameEl = document.getElementById('reward-candy-name');
   const rewardCandyDescEl = document.getElementById('reward-candy-desc');
   const rewardCandyScaleEl = document.getElementById('reward-candy-scale');
   const rewardContinueBtn = document.getElementById('btn-reward-continue');
 
   const endScreenEl = document.getElementById('screen-end');
+  const endKickerEl = document.getElementById('end-kicker');
   const endTitleEl = document.getElementById('end-title');
   const endNarrativeEl = document.getElementById('end-narrative');
   const endStatsSummaryEl = document.getElementById('end-stats-summary');
@@ -74,6 +85,7 @@ export function createNarrativeUI() {
       introMetaEl.textContent = meta || '';
       introMetaEl.classList.toggle('hidden', !meta);
     }
+    setBtnLabelWithKbd(introContinueBtn, 'Continuar', 'Enter');
 
     introScreenEl?.classList.remove('hidden');
   }
@@ -95,7 +107,12 @@ export function createNarrativeUI() {
     if (candy === null) {
       if (rewardCandyCardEl) {
         rewardCandyCardEl.classList.remove('hidden');
-        rewardCandyCardEl.style.borderColor = '#facc15';
+        rewardCandyCardEl.style.borderColor = '#fbbf24';
+      }
+      if (rewardCandyEmblemEl) {
+        rewardCandyEmblemEl.style.borderColor = '#fbbf24';
+        rewardCandyEmblemEl.style.color = '#fbbf24';
+        rewardCandyEmblemEl.replaceChildren(createIconEl('crown', { size: 30 }));
       }
       if (rewardCandyTypeEl) rewardCandyTypeEl.textContent = 'Conquista Suprema';
       if (rewardCandyNameEl) rewardCandyNameEl.textContent = 'Arsenal Completo! Rei Monstro Derrotado!';
@@ -104,22 +121,26 @@ export function createNarrativeUI() {
           'Você já dominou todas as 10 balas únicas da rebelião e estilhaçou o trono da tirania!';
       }
       if (rewardCandyScaleEl) {
-        rewardCandyScaleEl.textContent = '🍬 10 / 10 Balas Únicas Coletadas';
+        rewardCandyScaleEl.textContent = '10 / 10 Balas Únicas Coletadas';
       }
-      if (rewardContinueBtn) {
-        rewardContinueBtn.textContent = 'Ver Vitória';
-      }
+      setBtnLabelWithKbd(rewardContinueBtn, 'Ver Vitória', 'Enter');
     } else {
+      const color = candy.color || '#fbbf24';
       if (rewardCandyCardEl) {
         rewardCandyCardEl.classList.remove('hidden');
-        rewardCandyCardEl.style.borderColor = candy.color || '';
+        rewardCandyCardEl.style.borderColor = color;
+      }
+      if (rewardCandyEmblemEl) {
+        rewardCandyEmblemEl.style.borderColor = color;
+        rewardCandyEmblemEl.style.color = color;
+        rewardCandyEmblemEl.replaceChildren(createIconEl(getCandyIconName(candy.id), { size: 30 }));
       }
       if (rewardCandyTypeEl) {
         rewardCandyTypeEl.textContent =
           candy.group === CANDY_GROUPS.PASSIVE ? 'Bala Passiva' : 'Bala de Golpe Físico';
       }
       if (rewardCandyNameEl) {
-        rewardCandyNameEl.textContent = `${candy.icon} ${candy.name}`;
+        rewardCandyNameEl.textContent = candy.name;
       }
       if (rewardCandyDescEl) {
         rewardCandyDescEl.textContent =
@@ -128,9 +149,7 @@ export function createNarrativeUI() {
       if (rewardCandyScaleEl) {
         rewardCandyScaleEl.textContent = candy.scaleLabel ?? '';
       }
-      if (rewardContinueBtn) {
-        rewardContinueBtn.textContent = isFinalStage ? 'Ver Vitória' : 'Ir ao Santuário';
-      }
+      setBtnLabelWithKbd(rewardContinueBtn, isFinalStage ? 'Ver Vitória' : 'Ir ao Santuário', 'Enter');
     }
 
     rewardScreenEl?.classList.remove('hidden');
@@ -147,9 +166,13 @@ export function createNarrativeUI() {
     hideAll();
     activeRestart = typeof onRestart === 'function' ? onRestart : null;
 
+    if (endKickerEl) {
+      endKickerEl.textContent = isVictory ? 'Trono Estilhaçado' : 'Fim da Jornada';
+    }
+
     if (endTitleEl) {
       endTitleEl.textContent = title || (isVictory ? 'Vitória da Rebelião!' : 'A Queda do Rebelde');
-      endTitleEl.style.color = isVictory ? '#facc15' : '#f87171';
+      endTitleEl.style.color = isVictory ? '#fbbf24' : '#f87171';
     }
 
     renderParagraphs(endNarrativeEl, narrative);
@@ -163,17 +186,18 @@ export function createNarrativeUI() {
         ['Abates Totais', String(runState?.totalKills ?? 0)],
         ['Tempo da Run', formatDuration(runState?.runTimeSeconds ?? 0)],
         ['Balas Coletadas', `${runState?.candies?.length ?? 0} / 10`],
-        ['Energia Restante', `🔮 ${runState?.evilEnergy ?? 0}`],
+        ['Energia Restante', String(runState?.evilEnergy ?? 0)],
         [
           'Atributos Finais',
-          `⚡${stats.speed} • 💪${stats.force} • 💚${stats.regen} • 🍀${stats.luck}`,
+          `VEL ${stats.speed} • FOR ${stats.force} • REG ${stats.regen} • SOR ${stats.luck}`,
         ],
       ];
 
       for (const [label, value] of rows) {
         const item = document.createElement('div');
+        item.className = 'end-summary-item';
         const labelEl = document.createElement('strong');
-        labelEl.textContent = `${label}: `;
+        labelEl.textContent = label;
         const valEl = document.createElement('span');
         valEl.textContent = value;
         item.append(labelEl, valEl);
@@ -185,13 +209,27 @@ export function createNarrativeUI() {
       endRecordsEl.replaceChildren();
 
       const recLine = document.createElement('div');
+      recLine.style.display = 'inline-flex';
+      recLine.style.flexWrap = 'wrap';
+      recLine.style.alignItems = 'center';
+      recLine.style.justifyContent = 'center';
+      recLine.style.gap = '6px';
+
       if (records && records.totalRuns > 0) {
         const fastest = Number.isFinite(records.fastestVictorySec)
-          ? ` • ⏱️ Vitória mais rápida: ${formatDuration(records.fastestVictorySec)}`
+          ? ` • Vitória mais rápida: ${formatDuration(records.fastestVictorySec)}`
           : '';
-        recLine.textContent = `🏆 Recordes — Melhor Fase: ${records.bestStage ?? 1}/10 • 👾 Abates: ${records.bestKills ?? 0} • 👑 Vitórias: ${records.victories ?? 0}/${records.totalRuns}${fastest}`;
+        recLine.append(
+          createIconEl('trophy', { size: 14 }),
+          document.createTextNode(
+            `Recordes — Melhor Fase: ${records.bestStage ?? 1}/10 • Abates: ${records.bestKills ?? 0} • Vitórias: ${records.victories ?? 0}/${records.totalRuns}${fastest}`
+          )
+        );
       } else {
-        recLine.textContent = '🏆 Primeiro registro salvo no grimório local!';
+        recLine.append(
+          createIconEl('scroll', { size: 14 }),
+          document.createTextNode('Primeiro registro salvo no grimório local!')
+        );
       }
       endRecordsEl.appendChild(recLine);
 
@@ -199,17 +237,20 @@ export function createNarrativeUI() {
       if (luckLevel > 1) {
         const spent = runState?.energySpentOnLuck ?? 0;
         const prankNote = document.createElement('div');
-        prankNote.style.marginTop = '6px';
-        prankNote.style.fontSize = '0.8rem';
-        prankNote.style.color = '#fda4af';
-        prankNote.textContent =
-          spent > 0
-            ? `🍀 Confissão do Oráculo: você elevou Sorte até o nível ${luckLevel} (gastando ${spent} de Energia Maligna)... mas Sorte não faz absolutamente nada neste mundo!`
-            : `🍀 Confissão do Oráculo: você elevou Sorte até o nível ${luckLevel}... mas Sorte não faz absolutamente nada neste mundo!`;
+        prankNote.className = 'prank-note';
+        prankNote.append(
+          createIconEl('luck', { size: 14 }),
+          document.createTextNode(
+            spent > 0
+              ? ` Confissão do Oráculo: você elevou Sorte até o nível ${luckLevel} (gastando ${spent} de Energia Maligna)... mas Sorte não faz absolutamente nada neste mundo!`
+              : ` Confissão do Oráculo: você elevou Sorte até o nível ${luckLevel}... mas Sorte não faz absolutamente nada neste mundo!`
+          )
+        );
         endRecordsEl.appendChild(prankNote);
       }
     }
 
+    setBtnLabelWithKbd(endRestartBtn, 'Nova Rebelião', 'Enter');
     endScreenEl?.classList.remove('hidden');
   }
 
@@ -223,6 +264,24 @@ export function createNarrativeUI() {
 
   endRestartBtn?.addEventListener('click', () => {
     activeRestart?.();
+  });
+
+  // Atalho de teclado Enter nos modais narrativos / recompensa / fim
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.key !== 'Enter') return;
+    const tag = e.target?.tagName?.toUpperCase();
+    if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (introScreenEl && !introScreenEl.classList.contains('hidden')) {
+      e.preventDefault();
+      activeIntroContinue?.();
+    } else if (rewardScreenEl && !rewardScreenEl.classList.contains('hidden')) {
+      e.preventDefault();
+      activeRewardContinue?.();
+    } else if (endScreenEl && !endScreenEl.classList.contains('hidden')) {
+      e.preventDefault();
+      activeRestart?.();
+    }
   });
 
   return {

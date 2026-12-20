@@ -11,48 +11,88 @@
     <div id="canvas-stage">
       <canvas id="game-canvas" width="1280" height="720"></canvas>
 
+      <!-- Vinheta reativa de dano / vida baixa -->
+      <div id="hud-vignette" class="hud-vignette" aria-hidden="true"></div>
+
+      <!-- Banner dramático de início de fase -->
+      <div id="hud-stage-banner" class="hud-stage-banner hidden" aria-hidden="true">
+        <div class="stage-banner-line"></div>
+        <div class="stage-banner-content">
+          <span id="stage-banner-kicker" class="stage-banner-kicker">ARENA 1 DE 10</span>
+          <strong id="stage-banner-title" class="stage-banner-title">Clareira dos Esporos</strong>
+        </div>
+        <div class="stage-banner-line"></div>
+      </div>
+
       <!-- Barra superior de utilidades -->
       <div id="top-controls">
-        <button id="btn-mute" type="button" title="Alternar som (M)">🔊 Som</button>
-        <button id="btn-pause" type="button" class="hidden" title="Pausar jogo (Esc / P)">⏸ Pausar</button>
+        <button id="btn-mute" type="button" title="Alternar som (M)">Som</button>
+        <button id="btn-pause" type="button" class="hidden" title="Pausar jogo (Esc / P)">Pausar</button>
       </div>
 
       <!-- HUD In-Game (visível apenas em PLAYING) -->
       <div id="hud-overlay" class="hidden" aria-live="polite">
         <div class="hud-top-row">
           <div class="hud-panel hud-vitals">
-            <div class="hud-bar-group">
-              <div class="hud-bar-header">
-                <span class="hud-label">❤️ Vida</span>
-                <span id="hud-hp-text" class="hud-value">120 / 120</span>
+            <div class="hud-vitals-header">
+              <div class="hud-portrait-frame" aria-hidden="true">
+                <canvas id="hud-portrait-canvas" width="64" height="64"></canvas>
               </div>
-              <div class="progress-track hp-track">
-                <div id="hud-hp-fill" class="progress-fill hp-fill" style="width: 100%;"></div>
+              <div class="hud-vitals-bars">
+                <div class="hud-bar-group">
+                  <div class="hud-bar-header">
+                    <span class="hud-label">
+                      <svg class="ui-icon icon-hp" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.5-4.7-9.2-9.2C1.6 8 3.7 4.5 7.3 4.5c2 0 3.7 1.1 4.7 2.7 1-1.6 2.7-2.7 4.7-2.7 3.6 0 5.7 3.5 4.5 6.8-1.7 4.5-9.2 9.2-9.2 9.2z" fill="currentColor" opacity="0.35"/><path d="M12 20.5s-7.5-4.7-9.2-9.2C1.6 8 3.7 4.5 7.3 4.5c2 0 3.7 1.1 4.7 2.7 1-1.6 2.7-2.7 4.7-2.7 3.6 0 5.7 3.5 4.5 6.8-1.7 4.5-9.2 9.2-9.2 9.2z"/></svg>
+                      Vida
+                    </span>
+                    <span id="hud-hp-text" class="hud-value">120 / 120</span>
+                  </div>
+                  <div class="progress-track hp-track">
+                    <div id="hud-hp-trail" class="progress-trail hp-trail" style="width: 100%;"></div>
+                    <div id="hud-hp-fill" class="progress-fill hp-fill" style="width: 100%;"></div>
+                  </div>
+                </div>
+                <div class="hud-energy-pill" title="Energia Maligna acumulada para o Santuário">
+                  <span class="energy-orb">
+                    <svg class="ui-icon icon-orb" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="currentColor" opacity="0.25"/><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5l2.2 3.8 3.8 1.7-3.8 1.7L12 17.5l-2.2-3.8L6 12l3.8-1.7L12 6.5z" fill="currentColor"/></svg>
+                  </span>
+                  <span class="energy-label">Energia Maligna</span>
+                  <strong id="hud-energy-value">0</strong>
+                </div>
               </div>
             </div>
-            <div class="hud-energy-pill" title="Energia Maligna acumulada para o Santuário">
-              <span class="energy-orb">🔮</span>
-              <span class="energy-label">Energia Maligna:</span>
-              <strong id="hud-energy-value">0</strong>
+            <div class="hud-status-badges">
+              <div id="hud-weakness-badge" class="hud-weakness-badge hidden"></div>
+              <div id="hud-ssj-badge" class="hud-ssj-badge hidden"></div>
             </div>
+            <div id="hud-debuffs-list" class="hud-debuffs-list"></div>
           </div>
 
           <div class="hud-panel hud-stage-box">
-            <div id="hud-stage-label" class="hud-stage-title">Fase 1/10 — Clareira dos Esporos</div>
+            <div class="hud-stage-ribbon">
+              <div id="hud-stage-label" class="hud-stage-title">Fase 1/10 — Clareira dos Esporos</div>
+            </div>
             <div class="hud-enemies-line">
-              <span>👾 Inimigos restantes:</span>
+              <svg class="ui-icon icon-skull" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7c0 2.6 1.4 4.8 3.5 6v2.5A1.5 1.5 0 0 0 10 20h4a1.5 1.5 0 0 0 1.5-1.5V16c2.1-1.2 3.5-3.4 3.5-6a7 7 0 0 0-7-7z" fill="currentColor" opacity="0.22"/><path d="M12 3a7 7 0 0 0-7 7c0 2.6 1.4 4.8 3.5 6v2.5A1.5 1.5 0 0 0 10 20h4a1.5 1.5 0 0 0 1.5-1.5V16c2.1-1.2 3.5-3.4 3.5-6a7 7 0 0 0-7-7z"/><circle cx="9.2" cy="11" r="1.4" fill="currentColor"/><circle cx="14.8" cy="11" r="1.4" fill="currentColor"/></svg>
+              <span>Inimigos restantes:</span>
               <strong id="hud-enemies-remaining">25</strong>
+            </div>
+            <div class="stage-progress-track" aria-hidden="true">
+              <div id="hud-stage-progress-fill" class="stage-progress-fill" style="width: 0%;"></div>
             </div>
           </div>
         </div>
 
         <!-- Barra do Chefe Final (Fase 10) -->
         <div id="hud-boss-bar" class="hud-boss-wrap hidden">
-          <div class="hud-boss-header">
-            <span id="hud-boss-name">👑 Rei Monstro</span>
-            <span id="hud-boss-hp-text">2064 / 2064</span>
+          <div class="hud-boss-ribbon">
+            <div class="hud-boss-header">
+              <span id="hud-boss-name" class="hud-boss-name">Rei Monstro</span>
+              <span id="hud-boss-hp-text" class="hud-value">2064 / 2064</span>
+            </div>
           </div>
           <div class="progress-track boss-track">
+            <div id="hud-boss-hp-trail" class="progress-trail boss-trail" style="width: 100%;"></div>
             <div id="hud-boss-hp-fill" class="progress-fill boss-fill" style="width: 100%;"></div>
           </div>
         </div>
@@ -61,7 +101,10 @@
           <div class="hud-panel hud-dash-stats">
             <div class="hud-dash-group">
               <div class="hud-bar-header">
-                <span class="hud-label">💨 Dash</span>
+                <span class="hud-label">
+                  <svg class="ui-icon icon-dash" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9a3 3 0 1 0-2.5-4.6"/><path d="M3 13h14a3 3 0 1 1-2.5 4.6"/><path d="M3 18h6"/></svg>
+                  Dash
+                </span>
                 <span id="hud-dash-text" class="hud-value">Pronto</span>
               </div>
               <div class="progress-track dash-track">
@@ -71,16 +114,14 @@
             <div id="hud-stats-mini" class="hud-stats-mini"></div>
           </div>
 
-          <div class="hud-controls-hint">
-            <span><strong>WASD / Setas</strong> Mover</span>
-            <span>•</span>
-            <span><strong>Clique Esq / Espaço</strong> Golpe Físico</span>
-            <span>•</span>
-            <span><strong>Clique Dir / Shift</strong> Dash</span>
-          </div>
-
           <div class="hud-panel hud-candies-box">
-            <div class="hud-candies-title">🍬 Balas Ativas</div>
+            <div class="hud-candies-header">
+              <span class="hud-candies-title">
+                <svg class="ui-icon icon-candy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="6" ry="5" fill="currentColor" opacity="0.28"/><ellipse cx="12" cy="12" rx="6" ry="5"/><path d="M6 12L2.5 8.5v7L6 12z"/><path d="M18 12l3.5-3.5v7L18 12z"/></svg>
+                Balas Ativas
+              </span>
+              <span id="hud-candies-count" class="hud-candies-count">0/10</span>
+            </div>
             <div id="hud-candies-list" class="hud-candies-list"></div>
           </div>
         </div>
@@ -92,22 +133,23 @@
           <header class="creator-header">
             <div class="title-badge">Roguelike 2D • 100% Corpo a Corpo</div>
             <h1 class="game-logo">Rebelião dos Monstros</h1>
-            <p class="game-tagline">Monte seu monstro rebelde, sorteie um doce proibido e enfrente a horda em 10 arenas.</p>
+            <p class="game-tagline">Forje seu monstro rebelde, sorteie um doce proibido e estilhace a horda em 10 arenas.</p>
             <div id="creator-best-record" class="record-banner"></div>
           </header>
 
           <div class="creator-main-grid">
             <div class="creator-preview-col">
               <div class="preview-frame">
+                <div class="preview-pedestal" aria-hidden="true"></div>
                 <canvas id="creator-preview-canvas" width="260" height="260"></canvas>
               </div>
-              <button id="btn-randomize" type="button" class="btn btn-secondary">🎲 Aleatório</button>
+              <button id="btn-randomize" type="button" class="btn btn-secondary btn-full">Aleatório</button>
 
               <div id="creator-candy-box" class="candy-starter-box">
                 <div id="creator-candy-preview" class="candy-starter-preview">
-                  <span class="candy-placeholder">🍬 Sorteie sua bala inicial misteriosa ou inicie para revelar!</span>
+                  <span class="candy-placeholder">Sorteie sua bala inicial misteriosa ou inicie para revelar!</span>
                 </div>
-                <button id="btn-draw-starter-candy" type="button" class="btn btn-accent">🍬 Sortear Bala Inicial</button>
+                <button id="btn-draw-starter-candy" type="button" class="btn btn-accent">Sortear Bala Inicial</button>
               </div>
             </div>
 
@@ -115,16 +157,17 @@
               <div id="creator-controls" class="creator-controls-grid"></div>
 
               <div class="controls-legend-card">
-                <span class="legend-title">Controles da Arena:</span>
+                <span class="legend-title">Controles da Arena</span>
                 <div class="legend-items">
                   <span><kbd>WASD</kbd> / <kbd>Setas</kbd> Mover</span>
                   <span><kbd>Clique Esq</kbd> / <kbd>Espaço</kbd> Golpe em arco</span>
-                  <span><kbd>Clique Dir</kbd> / <kbd>Shift</kbd> Dash invulnerável</span>
+                  <span><kbd>Clique Dir</kbd> / <kbd>Shift</kbd> Dash</span>
+                  <span><kbd>E</kbd> Interagir (Orbe SSJ)</span>
                 </div>
               </div>
 
               <div class="creator-start-row">
-                <button id="btn-start-run" type="button" class="btn btn-primary btn-lg">⚔️ Iniciar Rebelião</button>
+                <button id="btn-start-run" type="button" class="btn btn-primary btn-lg">Iniciar Rebelião</button>
               </div>
             </div>
           </div>
@@ -133,56 +176,62 @@
 
       <!-- Tela 2: Modal de Narrativa -->
       <section id="screen-narrative" class="overlay-screen hidden">
-        <div class="modal-card card-surface">
+        <div class="modal-card card-surface grimoire-card">
           <div id="narrative-kicker" class="modal-kicker">Prólogo</div>
           <h2 id="narrative-title" class="modal-title">O Despertar da Rebelião</h2>
+          <div class="ornament-divider" aria-hidden="true"><span></span></div>
           <div id="narrative-text" class="modal-body"></div>
           <div id="narrative-meta" class="modal-meta"></div>
           <div class="modal-actions">
-            <button id="btn-narrative-continue" type="button" class="btn btn-primary btn-lg">Continuar</button>
+            <button id="btn-narrative-continue" type="button" class="btn btn-primary btn-lg">Continuar <kbd class="btn-kbd">Enter</kbd></button>
           </div>
         </div>
       </section>
 
       <!-- Tela 3: Recompensa da Fase (+1 Bala Única) -->
       <section id="screen-stage-reward" class="overlay-screen hidden">
-        <div class="modal-card card-surface reward-card">
+        <div class="modal-card card-surface reward-card grimoire-card">
           <div class="modal-kicker">Arena Conquistada!</div>
           <h2 id="reward-stage-title" class="modal-title">Fase Concluída</h2>
           <p id="reward-narrative-text" class="modal-subtitle"></p>
 
           <div id="reward-candy-card" class="reward-candy-panel">
             <div id="reward-candy-type" class="candy-type-pill">Bala Passiva</div>
+            <div id="reward-candy-emblem" class="reward-candy-emblem" aria-hidden="true"></div>
             <h3 id="reward-candy-name" class="reward-candy-name">Bala Misteriosa</h3>
             <p id="reward-candy-desc" class="reward-candy-desc"></p>
             <div id="reward-candy-scale" class="reward-candy-scale"></div>
           </div>
 
           <div class="modal-actions">
-            <button id="btn-reward-continue" type="button" class="btn btn-primary btn-lg">Ir ao Santuário</button>
+            <button id="btn-reward-continue" type="button" class="btn btn-primary btn-lg">Ir ao Santuário <kbd class="btn-kbd">Enter</kbd></button>
           </div>
         </div>
       </section>
 
       <!-- Tela 4: Santuário de Energia Maligna (Upgrades 1..10) -->
       <section id="screen-upgrade-shop" class="overlay-screen hidden">
-        <div class="shop-shell card-surface">
+        <div class="shop-shell card-surface grimoire-card">
           <header class="shop-header">
-            <div>
+            <div class="shop-header-copy">
               <div class="modal-kicker">Santuário de Energia Maligna</div>
               <h2 class="modal-title">Fortaleça sua Rebelião</h2>
               <p id="shop-stage-info" class="modal-subtitle"></p>
             </div>
             <div class="shop-energy-badge">
-              <span>🔮 Energia Maligna Disponível</span>
+              <span class="shop-energy-label">
+                <svg class="ui-icon icon-orb" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="currentColor" opacity="0.25"/><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5l2.2 3.8 3.8 1.7-3.8 1.7L12 17.5l-2.2-3.8L6 12l3.8-1.7L12 6.5z" fill="currentColor"/></svg>
+                Energia Maligna
+              </span>
               <strong id="shop-energy-display">0</strong>
             </div>
+            <div id="shop-ssj-inflation-banner" class="shop-inflation-banner hidden" role="status" aria-live="polite"></div>
           </header>
 
           <div id="shop-stats-grid" class="shop-stats-grid"></div>
 
           <div class="shop-candies-footer">
-            <div class="shop-candies-label">🍬 Balas na Run:</div>
+            <div class="shop-candies-label">Balas Ativas na Run</div>
             <div id="shop-candies-summary" class="shop-candies-summary"></div>
           </div>
 
@@ -194,12 +243,24 @@
 
       <!-- Modal de Pausa -->
       <section id="screen-pause" class="overlay-screen hidden">
-        <div class="modal-card card-surface pause-card">
+        <div class="modal-card card-surface pause-card grimoire-card">
           <div class="modal-kicker">Jogo Pausado</div>
           <h2 class="modal-title">Respirar Antes do Próximo Golpe</h2>
+          <div class="ornament-divider" aria-hidden="true"><span></span></div>
           <p class="modal-subtitle">A horda aguarda sua decisão.</p>
+          <div class="controls-legend-card pause-controls-legend">
+            <span class="legend-title">Controles da Arena</span>
+            <div class="legend-items">
+              <span><kbd>WASD</kbd> / <kbd>Setas</kbd> Mover</span>
+              <span><kbd>Clique Esq</kbd> / <kbd>Espaço</kbd> Golpe em arco</span>
+              <span><kbd>Clique Dir</kbd> / <kbd>Shift</kbd> Dash</span>
+              <span><kbd>E</kbd> Interagir (Orbe SSJ)</span>
+              <span><kbd>Esc</kbd> / <kbd>P</kbd> Pausar</span>
+              <span><kbd>M</kbd> Som</span>
+            </div>
+          </div>
           <div class="modal-actions vertical-actions">
-            <button id="btn-resume" type="button" class="btn btn-primary btn-lg">Retomar</button>
+            <button id="btn-resume" type="button" class="btn btn-primary btn-lg">Retomar <kbd class="btn-kbd">Esc</kbd></button>
             <button id="btn-quit-run" type="button" class="btn btn-danger">Abandonar Run</button>
           </div>
         </div>
@@ -207,13 +268,15 @@
 
       <!-- Tela 5: Fim de Run (Vitória ou Derrota) -->
       <section id="screen-end" class="overlay-screen hidden">
-        <div class="modal-card card-surface end-card">
+        <div class="modal-card card-surface end-card grimoire-card">
+          <div id="end-kicker" class="modal-kicker">Crônica da Rebelião</div>
           <h2 id="end-title" class="modal-title">Fim da Rebelião</h2>
+          <div class="ornament-divider" aria-hidden="true"><span></span></div>
           <div id="end-narrative" class="modal-body"></div>
           <div id="end-stats-summary" class="end-summary-grid"></div>
           <div id="end-records" class="end-records-box"></div>
           <div class="modal-actions">
-            <button id="btn-restart-run" type="button" class="btn btn-primary btn-lg">Nova Rebelião</button>
+            <button id="btn-restart-run" type="button" class="btn btn-primary btn-lg">Nova Rebelião <kbd class="btn-kbd">Enter</kbd></button>
           </div>
         </div>
       </section>
