@@ -5,17 +5,15 @@ import {
   createIconEl,
   getCandyIconName,
   getElementIconName,
-  getStatIconName,
 } from './icons.js';
 
 const PROXIMITY_MARGIN = 44;
 
 const HUD_PROXIMITY_FALLBACK_RECTS = Object.freeze([
-  { selector: '.hud-vitals', rect: { x1: 0, y1: 0, x2: 350, y2: 195 } },
-  { selector: '.hud-stage-box', rect: { x1: 790, y1: 0, x2: 1150, y2: 115 } },
-  { selector: '.hud-boss-wrap', rect: { x1: 340, y1: 80, x2: 940, y2: 170 } },
-  { selector: '.hud-dash-stats', rect: { x1: 0, y1: 555, x2: 300, y2: 720 } },
-  { selector: '.hud-candies-box', rect: { x1: 850, y1: 555, x2: 1280, y2: 720 } },
+  { selector: '.hud-vitals', rect: { x1: 0, y1: 0, x2: 330, y2: 215 } },
+  { selector: '.hud-stage-box', rect: { x1: 770, y1: 0, x2: 1100, y2: 110 } },
+  { selector: '.hud-boss-wrap', rect: { x1: 360, y1: 75, x2: 920, y2: 165 } },
+  { selector: '.hud-energy-corner', rect: { x1: 1080, y1: 635, x2: 1280, y2: 720 } },
 ]);
 
 function triggerOneShotClass(el, className) {
@@ -29,7 +27,10 @@ function triggerOneShotClass(el, className) {
  * Controlador da HUD in-game (`PLAYING`).
  */
 export function createHudUI() {
+  const gameCanvas = document.getElementById('game-canvas');
   const hudEl = document.getElementById('hud-overlay');
+  const topRowEl = hudEl ? hudEl.querySelector('.hud-top-row') : null;
+  const topControlsEl = document.getElementById('top-controls');
   const vitalsEl = hudEl ? hudEl.querySelector('.hud-vitals') : null;
   const vignetteEl = document.getElementById('hud-vignette');
   const portraitCanvas = document.getElementById('hud-portrait-canvas');
@@ -50,8 +51,6 @@ export function createHudUI() {
   const dashTrackEl = hudEl ? hudEl.querySelector('.dash-track') : null;
   const dashTextEl = document.getElementById('hud-dash-text');
   const candiesListEl = document.getElementById('hud-candies-list');
-  const candiesCountEl = document.getElementById('hud-candies-count');
-  const statsMiniEl = document.getElementById('hud-stats-mini');
   const weaknessBadgeEl = document.getElementById('hud-weakness-badge');
   const ssjBadgeEl = document.getElementById('hud-ssj-badge');
   const debuffsListEl = document.getElementById('hud-debuffs-list');
@@ -68,12 +67,12 @@ export function createHudUI() {
   }));
 
   let lastCandiesKey = '';
-  let lastStatsKey = '';
   let lastWeaknessKey = null;
   let lastSsjKey = null;
   let lastDebuffsKey = null;
   let lastPortraitKey = '';
   let lastBossNameKey = '';
+  let lastTopClearance = 0;
 
   let lastHp = null;
   let lastEnergy = null;
@@ -81,6 +80,20 @@ export function createHudUI() {
   let wasDashCooling = false;
   let damageFlashTimeout = null;
   let bannerTimeout = null;
+
+  function syncTopControlsClearance() {
+    if (!topRowEl || !topControlsEl) return;
+    const rect =
+      typeof topControlsEl.getBoundingClientRect === 'function'
+        ? topControlsEl.getBoundingClientRect()
+        : null;
+    const controlsWidth = rect && rect.width > 0 ? Math.ceil(rect.width) : 0;
+    const clearance = Math.max(210, controlsWidth + 24);
+    if (clearance !== lastTopClearance) {
+      lastTopClearance = clearance;
+      topRowEl.style.paddingRight = `${clearance}px`;
+    }
+  }
 
   function clearProximityFade() {
     for (const block of proximityBlocks) {
@@ -108,6 +121,7 @@ export function createHudUI() {
     if (hudEl) {
       hudEl.classList.remove('hidden');
     }
+    syncTopControlsClearance();
   }
 
   function hide() {
@@ -182,34 +196,6 @@ export function createHudUI() {
     drawMonster(portraitCtx, portraitEntity, { scale: 0.74, showHpBar: false });
   }
 
-  function renderStatsMini(stats) {
-    if (!statsMiniEl) return;
-    const speed = stats?.speed ?? 1;
-    const force = stats?.force ?? 1;
-    const regen = stats?.regen ?? 1;
-    const luck = stats?.luck ?? 1;
-    const key = `${speed}|${force}|${regen}|${luck}`;
-    if (key === lastStatsKey) return;
-    lastStatsKey = key;
-
-    statsMiniEl.replaceChildren();
-    const chips = [
-      { key: 'speed', abbr: 'VEL', value: speed, color: '#facc15' },
-      { key: 'force', abbr: 'FOR', value: force, color: '#f87171' },
-      { key: 'regen', abbr: 'REG', value: regen, color: '#4ade80' },
-      { key: 'luck', abbr: 'SOR', value: luck, color: '#c084fc' },
-    ];
-
-    for (const chipData of chips) {
-      const chip = document.createElement('span');
-      chip.className = 'hud-stat-chip';
-      const icon = createIconEl(getStatIconName(chipData.key), { size: 12 });
-      icon.style.color = chipData.color;
-      chip.append(icon, document.createTextNode(`${chipData.abbr} ${chipData.value}`));
-      statsMiniEl.appendChild(chip);
-    }
-  }
-
   function renderCandies(candies, stats) {
     if (!candiesListEl) return;
     const list = Array.isArray(candies) ? candies : [];
@@ -220,19 +206,8 @@ export function createHudUI() {
     if (idsKey === lastCandiesKey) return;
     lastCandiesKey = idsKey;
 
-    if (candiesCountEl) {
-      candiesCountEl.textContent = `${list.length}/10`;
-    }
-
     candiesListEl.replaceChildren();
-
-    if (list.length === 0) {
-      const emptyEl = document.createElement('span');
-      emptyEl.className = 'hud-candy-empty';
-      emptyEl.textContent = 'Nenhuma bala';
-      candiesListEl.appendChild(emptyEl);
-      return;
-    }
+    if (list.length === 0) return;
 
     for (const entry of list) {
       const candy = typeof entry === 'string' ? getCandyById(entry) : entry;
@@ -241,11 +216,11 @@ export function createHudUI() {
       const slot = document.createElement('div');
       slot.className = 'hud-candy-slot';
       slot.tabIndex = 0;
-      slot.style.borderColor = candy.color;
       slot.style.color = candy.color;
+      slot.style.setProperty('--candy-ring', candy.color);
       slot.setAttribute('aria-label', `${candy.name}: ${candy.describeEffect(stats)}`);
 
-      const icon = createIconEl(getCandyIconName(candy.id), { size: 18 });
+      const icon = createIconEl(getCandyIconName(candy.id), { size: 16 });
 
       const tooltip = document.createElement('div');
       tooltip.className = 'hud-candy-tooltip';
@@ -279,21 +254,34 @@ export function createHudUI() {
     if (!elem) {
       weaknessBadgeEl.classList.add('hidden');
       weaknessBadgeEl.removeAttribute('data-weakness');
+      weaknessBadgeEl.removeAttribute('aria-label');
       weaknessBadgeEl.replaceChildren();
+      weaknessBadgeEl.style.color = '';
+      weaknessBadgeEl.style.backgroundColor = '';
+      weaknessBadgeEl.style.borderColor = '';
+      weaknessBadgeEl.style.removeProperty('--er-ring');
       return;
     }
 
+    const labelText = `Fraqueza: ${elem.label} (+60% dano)`;
     weaknessBadgeEl.classList.remove('hidden');
     weaknessBadgeEl.dataset.weakness = elem.key;
+    weaknessBadgeEl.tabIndex = 0;
+    weaknessBadgeEl.setAttribute('aria-label', labelText);
+
+    const tooltip = document.createElement('span');
+    tooltip.className = 'hud-er-tooltip';
+    tooltip.textContent = labelText;
+
     weaknessBadgeEl.replaceChildren(
-      createIconEl('warning', { size: 13 }),
-      document.createTextNode('Fraqueza: '),
-      createIconEl(getElementIconName(elem.key), { size: 13 }),
-      document.createTextNode(elem.label)
+      createIconEl(getElementIconName(elem.key), { size: 16, className: 'hud-er-main-icon' }),
+      createIconEl('erArrowDown', { size: 12, className: 'hud-er-arrow hud-er-arrow-down' }),
+      tooltip
     );
     weaknessBadgeEl.style.color = elem.color;
     weaknessBadgeEl.style.backgroundColor = elem.bgColor;
-    weaknessBadgeEl.style.borderColor = elem.borderColor;
+    weaknessBadgeEl.style.borderColor = '#070508';
+    weaknessBadgeEl.style.setProperty('--er-ring', elem.borderColor);
   }
 
   function renderSsjBadge(ssjLevel) {
@@ -307,22 +295,33 @@ export function createHudUI() {
     if (!tier) {
       ssjBadgeEl.classList.add('hidden');
       ssjBadgeEl.removeAttribute('data-ssj-level');
+      ssjBadgeEl.removeAttribute('aria-label');
       ssjBadgeEl.replaceChildren();
       ssjBadgeEl.style.color = '';
       ssjBadgeEl.style.backgroundColor = '';
       ssjBadgeEl.style.borderColor = '';
+      ssjBadgeEl.style.removeProperty('--er-ring');
       return;
     }
 
     ssjBadgeEl.classList.remove('hidden');
     ssjBadgeEl.dataset.ssjLevel = String(rawLevel);
+    ssjBadgeEl.tabIndex = 0;
+    ssjBadgeEl.setAttribute('aria-label', tier.name);
+
+    const tooltip = document.createElement('span');
+    tooltip.className = 'hud-er-tooltip';
+    tooltip.textContent = tier.name;
+
     ssjBadgeEl.replaceChildren(
-      createIconEl('lightning', { size: 13 }),
-      document.createTextNode(tier.name)
+      createIconEl('lightning', { size: 16, className: 'hud-er-main-icon' }),
+      createIconEl('erArrowUp', { size: 12, className: 'hud-er-arrow hud-er-arrow-up' }),
+      tooltip
     );
     ssjBadgeEl.style.color = tier.color;
     ssjBadgeEl.style.backgroundColor = tier.bgColor;
-    ssjBadgeEl.style.borderColor = tier.borderColor;
+    ssjBadgeEl.style.borderColor = '#070508';
+    ssjBadgeEl.style.setProperty('--er-ring', tier.borderColor);
   }
 
   function updateProximityFade(playerPos) {
@@ -333,13 +332,19 @@ export function createHudUI() {
 
     const px = playerPos.x;
     const py = playerPos.y;
+    const canvasRect =
+      gameCanvas && typeof gameCanvas.getBoundingClientRect === 'function'
+        ? gameCanvas.getBoundingClientRect()
+        : null;
     const hudRect =
       hudEl && typeof hudEl.getBoundingClientRect === 'function'
         ? hudEl.getBoundingClientRect()
         : null;
-    const hasLayout = Boolean(hudRect && hudRect.width > 0 && hudRect.height > 0);
-    const scaleX = hasLayout ? ARENA_WIDTH / hudRect.width : 1;
-    const scaleY = hasLayout ? ARENA_HEIGHT / hudRect.height : 1;
+    const refRect =
+      canvasRect && canvasRect.width > 0 && canvasRect.height > 0 ? canvasRect : hudRect;
+    const hasLayout = Boolean(refRect && refRect.width > 0 && refRect.height > 0);
+    const scaleX = hasLayout ? ARENA_WIDTH / refRect.width : 1;
+    const scaleY = hasLayout ? ARENA_HEIGHT / refRect.height : 1;
 
     for (const block of proximityBlocks) {
       const el = block.el;
@@ -358,10 +363,10 @@ export function createHudUI() {
           continue;
         }
         box = {
-          x1: (rect.left - hudRect.left) * scaleX,
-          y1: (rect.top - hudRect.top) * scaleY,
-          x2: (rect.right - hudRect.left) * scaleX,
-          y2: (rect.bottom - hudRect.top) * scaleY,
+          x1: (rect.left - refRect.left) * scaleX,
+          y1: (rect.top - refRect.top) * scaleY,
+          x2: (rect.right - refRect.left) * scaleX,
+          y2: (rect.bottom - refRect.top) * scaleY,
         };
       } else {
         box = block.fallbackRect;
@@ -387,48 +392,73 @@ export function createHudUI() {
 
     const activeItems = [];
     if (burnTimer > 0) {
+      const t = `${Math.max(0.1, burnTimer).toFixed(1)}s`;
       activeItems.push({
         key: 'fire',
-        text: `Queimadura ${Math.max(0.1, burnTimer).toFixed(1)}s`,
+        shortTimer: t,
+        tooltipText: `Queimadura ${t}`,
       });
     }
     if (slowTimer > 0) {
+      const t = `${Math.max(0.1, slowTimer).toFixed(1)}s`;
       activeItems.push({
         key: 'ice',
-        text: `Lento ${Math.max(0.1, slowTimer).toFixed(1)}s`,
+        shortTimer: t,
+        tooltipText: `Lento ${t}`,
       });
     }
     if (poisonTimer > 0) {
+      const t = `${Math.max(0.1, poisonTimer).toFixed(1)}s`;
       activeItems.push({
         key: 'poison',
-        text: `Veneno ${Math.max(0.1, poisonTimer).toFixed(1)}s (-50% Reg)`,
+        shortTimer: t,
+        tooltipText: `Veneno ${t} (-50% Reg)`,
       });
     }
     if (lightningFlashTimer > 0) {
       activeItems.push({
         key: 'lightning',
-        text: 'Choque!',
+        shortTimer: '',
+        tooltipText: 'Choque!',
       });
     }
 
-    const cacheKey = activeItems.map((item) => `${item.key}:${item.text}`).join('|');
+    const cacheKey = activeItems.map((item) => `${item.key}:${item.tooltipText}`).join('|');
     if (cacheKey === lastDebuffsKey) return;
     lastDebuffsKey = cacheKey;
 
     debuffsListEl.replaceChildren();
     for (const item of activeItems) {
       const pill = document.createElement('span');
-      pill.className = `hud-debuff-pill debuff-${item.key}`;
-      pill.append(
-        createIconEl(getElementIconName(item.key), { size: 12 }),
-        document.createTextNode(item.text)
-      );
+      pill.className = `hud-er-icon hud-debuff-pill debuff-${item.key}`;
+      pill.tabIndex = 0;
+      pill.setAttribute('aria-label', item.tooltipText);
+
+      const children = [
+        createIconEl(getElementIconName(item.key), { size: 16, className: 'hud-er-main-icon' }),
+        createIconEl('erArrowDown', { size: 12, className: 'hud-er-arrow hud-er-arrow-down' }),
+      ];
+
+      if (item.shortTimer) {
+        const timerBadge = document.createElement('span');
+        timerBadge.className = 'hud-er-timer';
+        timerBadge.textContent = item.shortTimer;
+        children.push(timerBadge);
+      }
+
+      const tooltip = document.createElement('span');
+      tooltip.className = 'hud-er-tooltip';
+      tooltip.textContent = item.tooltipText;
+      children.push(tooltip);
+
+      pill.append(...children);
       debuffsListEl.appendChild(pill);
     }
   }
 
   function update(hudState) {
     if (!hudState) return;
+    syncTopControlsClearance();
 
     const maxHp = Math.max(1, Number(hudState.maxHp) || 1);
     const hp = Math.max(0, Math.min(maxHp, Number(hudState.hp) || 0));
@@ -510,7 +540,6 @@ export function createHudUI() {
     }
 
     renderPortrait(hudState.appearance, hudState.ssjLevel ?? 0);
-    renderStatsMini(hudState.stats);
     renderCandies(hudState.candies, hudState.stats);
     renderWeaknessBadge(hudState.playerWeakness);
     renderSsjBadge(hudState.ssjLevel ?? 0);

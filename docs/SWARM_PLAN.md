@@ -234,3 +234,74 @@ Este plano divide a execução da **v4** (especificada em `docs/SPEC.md`, Seçõ
 - [ ] **Fase 8 — Floresta Sombria:** piso `dark_bark`, partículas `wisps`, hordas densas (até 20 simultâneos) mantendo 60 FPS com cache offscreen; máx. 1 transformação SSJ.
 - [ ] **Fase 9 — Muralhas da Cidadela:** piso `citadel_brick`, partículas `crimson_sparks`, telegraphs vermelhos de investida Tier 3 com contraste preservado; máx. 1 transformação SSJ.
 - [ ] **Fase 10 — Trono dos Monstros:** piso `obsidian_throne`, partículas `royal_ash`, estandarte dark-cute do **Rei Monstro** (e Fase 2 Fúria) legível; morte ou vitória + nova run reseta completamente `ssjLevel = 0` e `ssjTransformCount = 0` (`1.00×` no Santuário).
+
+---
+
+## Plano de Atualização v5 (`/teamwork`) — Tela Cheia, HUD Estilo Elden Ring, SSJ Aprimorado, IA de Emboscada e VFX Inimigos
+
+Este plano divide a execução da **v5** (especificada em `docs/SPEC.md`, Seções 4.5, 4.9, 4.10 e 7) em **3 ondas** com posse exclusiva de arquivos por frente, pronto para execução via `/teamwork` sem conflitos de merge.
+
+> **Restrição obrigatória para todas as frentes:** manter 100% intactos caminhos relativos (GitHub Pages), zero build, isolamento absoluto de `stats.luck` (nunca conectado à IA, flanqueamento, emboscada, SSJ ou VFX) e todas as regras de negócio de `AGENTS.md`.
+
+### Onda v5-0 — Contrato de IA Tática e Constantes (1 agente: `architect`)
+- **Arquivo exclusivo:** `src/config/contract.js`
+- **Entregas:**
+  - Exportar `FLANKER_AI_CONFIG` (fase mínima `minStageIndex: 1`, chance por fase `getFlankerChanceForStage(stageIndex)` de `20%` na Fase 2 até `35%` na Fase 10, `interceptorChance: 0.30`, `ambushTriggerDist: 145`, `ambushWindup: 0.35`, `ambushLungeDuration: 0.20`, `ambushSpeedMultiplier: 2.6`, `ambushCooldown: 3.8`, `ambushDamageMultiplier: 1.25`, `rearConeCosThreshold: -0.25`).
+  - Exportar constantes de animação de inimigos (`ENEMY_SPAWN_ANIM_DURATION = 0.35`, `ENEMY_HIT_RECOIL_DURATION = 0.16`).
+
+### Onda v5-1 — Execução em Paralelo por Frentes (4 agentes simultâneos)
+
+#### Frente 1: `fullscreen-hud-ui` (Tela Cheia Sem Scrollbar + HUD Estilo Elden Ring)
+- **Arquivos exclusivos:** `index.html`, `styles.css`, `src/ui/hudUI.js`, `src/ui/icons.js`
+- **Responsabilidades:**
+  - **Tela cheia (`100vw × 100vh`) sem cara de iframe:** remover padding/bordas/sombras externas de `#app` e `#canvas-stage`; fazer `#canvas-stage` ocupar `100vw × 100dvh` com fundo do bioma preenchendo toda a janela e o canvas `1280×720` escalado ao máximo sem cortar nada.
+  - **Zero scrollbar nos modais:** compactar e tornar responsivos `#screen-title-creator`, `#screen-upgrade-shop` e demais overlays para caberem 100% em `1280×720` / `1366×768` sem scrollbar nem corte do botão `Iniciar Rebelião`.
+  - **HUD Topo Esquerdo sem caixa de fundo:** retrato em medalhão + Barra de Vida + Barra de Dash logo abaixo da Barra de Vida.
+  - **Ícones estilo Elden Ring abaixo do Dash:**
+    - Linha 1: ícones quadrados compactos com **setinha preta para baixo** para Fraqueza Elemental fixa e Debuffs ativos (`fire`, `ice`, `poison`, `lightning`, com barra/timer sutil) + ícone de buff SSJ com **setinha para cima** quando `ssjLevel >= 1`.
+    - Linha 2: ícones compactos das **Balas Ativas** com tooltip dark-cute seguro contra corte nas bordas.
+  - **Canto Inferior Direito:** contador isolado de **Energia Maligna** (estilo Runas/Almas de Elden Ring).
+  - **Topo Direito sem sobreposição:** alinhar `.hud-stage-box` e `#top-controls` (`Som`, `Pausar`) em layout flexível sem sobreposição.
+  - **Remover status da tela de combate:** remover `#hud-stats-mini` (`VEL`, `FOR`, `REG`, `SOR`), `.hud-dash-stats` e `.hud-candies-box` antigos da HUD in-game; atualizar `HUD_PROXIMITY_FALLBACK_RECTS` para os novos blocos.
+  - `icons.js`: adicionar ícones SVG nítidos de seta para baixo/cima (para sobreposição estilo Elden Ring) se necessário.
+
+#### Frente 2: `enemy-ai-tactics` (Flanqueamento, Interceptação e Emboscada pelas Costas)
+- **Arquivos exclusivos:** `src/gameplay/enemies.js`, `src/gameplay/player.js`, `src/engine/audio.js`
+- **Responsabilidades:**
+  - `player.js`: expor velocidade instantânea (`vx`, `vy`) do jogador no frame para permitir interceptação preditiva pelos inimigos (sem alterar física/sensação dos controles).
+  - `enemies.js`:
+    - Atribuir `aiRole` (`'chaser' | 'interceptor' | 'flanker'`) em `spawnEnemy` para inimigos melee a partir da Fase 2 (`stageIndex >= 1`), **nunca** lendo `stats.luck`.
+    - Adicionar `spawnAnimTimer` (`ENEMY_SPAWN_ANIM_DURATION`) e `hitRecoilTimer` nos inimigos.
+    - Implementar interceptação preditiva (`interceptor`) e contorno lateral em direção ao ponto cego traseiro (`flanker`: `player.facingAngle + Math.PI`).
+    - Implementar estado `ambushState` (`ready` → `windup` `0.35s` → `lunging` `0.20s` → `ready` com cooldown `3.8s`): ao atingir o jogador pelas costas durante o golpe surpresa, aplicar multiplicador `+25%` (`1.25×`) e emitir evento em `ambushHits` / `enemyMeleeSwings` para feedback visual e sonoro.
+  - `audio.js`: adicionar SFX Web Audio API `enemy_ambush` (som agudo/tenso curto de golpe surpresa pelas costas).
+
+#### Frente 3: `ssj-and-enemy-vfx` (Aura SSJ Multicamadas, Cabelo SSJ3 Sem Coroa e Juice nos Inimigos)
+- **Arquivos exclusivos:** `src/render/monsterRenderer.js`, `src/render/effectsRenderer.js`
+- **Responsabilidades:**
+  - **Super Saiyajin (`monsterRenderer.js`):**
+    - Reescrever `drawSsjBackVisuals` e `drawSsjForegroundEffects` com **aura em 4 camadas**: (1) anel de impacto/pressão pulsante no chão; (2) núcleo radial luminoso; (3) chamas de ki curvas orgânicas (curvas Bézier fluidas ascendentes); e (4) faíscas/partículas de ki subindo continuamente (escalando de SSJ 1 até SSJ Deus, preservando raios no SSJ2 e pedrinhas no SSJ Deus).
+    - Reescrever cabelo do **SSJ 3** com função dedicada (`drawSsj3Hair`): remover completamente a silhueta simétrica em formato de "coroa" no topo; desenhar franja pesada inclinada para trás + 1 mecha caída na testa + cabelão dourado volumoso em camadas pontiagudas esvoaçando para trás/baixo (**SEM auréola/halo**).
+  - **Efeitos Visuais dos Inimigos (`monsterRenderer.js` + `effectsRenderer.js`):**
+    - Animação de surgimento (`spawnAnimTimer`): poeira/fenda sombria no chão + escala elástica ao surgir.
+    - Squash-and-stretch (`hitRecoilTimer`) + flash nítido de impacto ao sofrer dano.
+    - Auras elementais animadas com partículas leves específicas por elemento (brasas, cristais, faíscas elétricas, bolhas tóxicas).
+    - Sinalização visual de Emboscada no Flanqueador: brilho nos olhos + indicador direcional no `windup` e rastro curto durante o `lunge`.
+    - Em `effectsRenderer.js`: adicionar **arcos de garra/corte inimigos** (`spawnEnemySlashEffect`), **explosão de morte estilizada por elemento/tier** (`spawnEnemyDeathBurst`) e destaque de texto flutuante **`EMBOSCADA!`**.
+
+#### Frente 4: `viewport-and-integration` (Escala Full-Bleed do Canvas, Input e Cola Principal)
+- **Arquivos exclusivos:** `src/main.js`, `src/render/arenaRenderer.js`, `src/engine/input.js`
+- **Responsabilidades:**
+  - `arenaRenderer.js` & `main.js`: garantir que o fundo periférico do bioma sincronize com a cor de fundo da viewport (`document.body` / `#canvas-stage`) para eliminar qualquer borda/sensação de iframe em monitores ultrawide ou 16:10, mantendo o espaço lógico `1280×720` nítido e centralizado.
+  - `input.js`: validar conversão precisa de coordenadas do mouse (`clientX/clientY` → `1280×720`) no novo layout tela cheia sem padding/moldura.
+  - `main.js`: conectar eventos de `ambushHits` (texto `EMBOSCADA!` + `audio.playSfx('enemy_ambush')`), `enemyMeleeSwings` (arcos de garra inimigos), `killedEnemies` (explosão de morte estilizada por elemento/tier) e `hitRecoilTimer` ao aplicar dano nos inimigos; atualizar `__qaHarness` para testar Flanqueador/Emboscada, SSJ3 e HUD v5.
+
+### Onda v5-2 — QA, Auditoria Automatizada e Playtest Visual (1 agente: `qa-verifier`)
+- **Arquivo exclusivo:** `tests/qa_audit.mjs`
+- **Responsabilidades:**
+  - Atualizar e executar `tests/qa_audit.mjs` + playtest visual no navegador validando:
+    1. **Tela cheia & zero scrollbar:** `document.documentElement.scrollHeight <= window.innerHeight` em `TITLE_CREATOR`, `PLAYING` e `UPGRADE_SHOP` (botão `Iniciar Rebelião` 100% visível sem corte).
+    2. **HUD v5:** sem caixa de fundo no bloco de vida; barra de Dash logo abaixo da Vida; ícones quadrados estilo Elden Ring (com setinha preta para baixo em Fraqueza/Debuffs e setinha para cima no SSJ); Balas Ativas no bloco de vida; Energia Maligna no canto inferior direito; **zero** exibição de `VEL/FOR/REG/SOR` em `PLAYING`; zero sobreposição entre Fase e botões `Som`/`Pausar`.
+    3. **Super Saiyajin:** aura multicamadas fluida e SSJ3 sem formato de coroa e sem auréola.
+    4. **IA de Flanqueamento & Emboscada:** inimigos `flanker` e `interceptor` surgindo a partir da Fase 2, executando estocada telegrafada pelas costas com `+25%` de dano e `stats.luck` com **zero** influência.
+    5. **VFX Inimigos:** surgimento, arcos de garra, auras elementais animadas, squash-and-stretch e explosão de morte rodando a 60 FPS sem erros no console.

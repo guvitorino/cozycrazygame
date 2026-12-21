@@ -4,6 +4,7 @@ import {
   ARENA_WIDTH,
   BOSS_CONFIG,
   ELEMENT_METADATA,
+  ENEMY_HIT_RECOIL_DURATION,
   GAME_SCREENS,
   PUDDLE_CONFIG,
   SSJ_MAX_LEVEL,
@@ -53,8 +54,24 @@ import { createUpgradeUI } from './ui/upgradeUI.js';
 import { createIconEl } from './ui/icons.js';
 
 function bootstrap() {
+  const canvasStageEl = document.getElementById('canvas-stage');
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas ? canvas.getContext('2d') : null;
+
+  function syncStageOuterBg(color = '#0d0810') {
+    const safeColor = typeof color === 'string' && color.trim() ? color.trim() : '#0d0810';
+    if (typeof document !== 'undefined') {
+      document.documentElement?.style?.setProperty('--stage-outer-bg', safeColor);
+      if (document.body?.style) {
+        document.body.style.backgroundColor = safeColor;
+      }
+      if (canvasStageEl?.style) {
+        canvasStageEl.style.backgroundColor = safeColor;
+      }
+    }
+  }
+
+  syncStageOuterBg('#0d0810');
 
   const muteBtn = document.getElementById('btn-mute');
   const pauseBtn = document.getElementById('btn-pause');
@@ -214,6 +231,7 @@ function bootstrap() {
     ssjOrbSpawnsThisStage = 0;
     ssjOrbSpawnTimer = 0;
     activeStageConfig = getStageConfig(0);
+    syncStageOuterBg('#0d0810');
     effectsManager.clear();
 
     hudUI.hide();
@@ -294,6 +312,7 @@ function bootstrap() {
     const token = activeStageToken;
 
     activeStageConfig = getStageConfig(stageIndex);
+    syncStageOuterBg(activeStageConfig.theme?.outerBg || '#0d0810');
     waveState = createStageWaveState(activeStageConfig, runState.stageTiers);
     enemies = [];
     stageTransition = null;
@@ -315,6 +334,8 @@ function bootstrap() {
     player.deathAnimProgress = 0;
     player.x = ARENA_WIDTH / 2;
     player.y = ARENA_HEIGHT / 2;
+    player.vx = 0;
+    player.vy = 0;
     player.hp = Math.min(player.maxHp, Math.max(1, player.hp));
     player.isDashing = false;
     player.dashTimer = 0;
@@ -983,6 +1004,24 @@ function bootstrap() {
     // 2. Golpe físico em arco + balas on-hit
     if (playerResult.startedSwing && playerResult.swingEvent) {
       const swingOutcome = resolvePlayerMeleeSwing(player, playerResult.swingEvent, enemies);
+      for (let i = 0; i < enemies.length; i += 1) {
+        const enemy = enemies[i];
+        if (!enemy || enemy.hp <= 0) continue;
+        if ((enemy.hitFlashTimer || 0) >= 0.139) {
+          enemy.hitRecoilTimer = ENEMY_HIT_RECOIL_DURATION;
+          const dx = enemy.x - player.x;
+          const dy = enemy.y - player.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0.001) {
+            enemy.hitRecoilDirX = dx / dist;
+            enemy.hitRecoilDirY = dy / dist;
+          } else {
+            const fallbackAngle = Number.isFinite(player.facingAngle) ? player.facingAngle : 0;
+            enemy.hitRecoilDirX = Math.cos(fallbackAngle);
+            enemy.hitRecoilDirY = Math.sin(fallbackAngle);
+          }
+        }
+      }
       spawnSwingFeedback(playerResult.swingEvent, swingOutcome);
     }
 
@@ -1101,6 +1140,33 @@ function bootstrap() {
       }
     }
 
+    if (waveOutcome.enemyMeleeSwings?.length > 0) {
+      for (const swing of waveOutcome.enemyMeleeSwings) {
+        effectsManager.spawnEnemySlashEffect(swing);
+      }
+    }
+
+    if (waveOutcome.ambushHits?.length > 0) {
+      playSfx('enemy_ambush');
+      for (const hit of waveOutcome.ambushHits) {
+        effectsManager.addFloatingText({
+          x: hit.x,
+          y: hit.y - 38,
+          text: 'EMBOSCADA!',
+          color: '#f43f5e',
+          scale: 1.22,
+          isHighlight: true,
+          duration: 0.95,
+        });
+        effectsManager.addHitParticles({
+          x: hit.x,
+          y: hit.y,
+          color: '#f43f5e',
+          count: 14,
+        });
+      }
+    }
+
     if (waveOutcome.weaknessHits?.length > 0) {
       playSfx('weakness_hit');
       for (const wh of waveOutcome.weaknessHits) {
@@ -1158,11 +1224,12 @@ function bootstrap() {
       runState.evilEnergy += waveOutcome.totalEvilEnergyGained;
       runState.totalKills += waveOutcome.killedEnemies.length;
       for (const dead of waveOutcome.killedEnemies) {
-        effectsManager.addHitParticles({
+        effectsManager.spawnEnemyDeathBurst({
           x: dead.x,
           y: dead.y,
-          color: dead.isBoss ? '#facc15' : '#a855f7',
-          count: dead.isBoss ? 24 : 10,
+          element: dead.element ?? null,
+          tierIndex: dead.tierIndex ?? 0,
+          isBoss: Boolean(dead.isBoss),
         });
         if ((dead.evilEnergyDrop || 0) > 0) {
           effectsManager.addFloatingText({
@@ -1462,6 +1529,21 @@ function bootstrap() {
         if (!runState || !player) return false;
         openUpgradeShop();
         return true;
+      },
+      spawnEnemy(opts = {}) {
+        if (!runState || !player || !activeStageConfig) return null;
+        const enemy = spawnEnemy({
+          ...opts,
+          level:
+            opts.level ??
+            runState?.stageTiers?.[opts.tierIndex ?? 0] ??
+            runState?.stageBaseLevel ??
+            10,
+          isRanged: opts.isRanged ?? (opts.aiRole ? false : null),
+          stageConfig: activeStageConfig,
+        });
+        enemies.push(enemy);
+        return enemy;
       },
     };
   }

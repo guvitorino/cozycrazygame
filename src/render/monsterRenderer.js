@@ -1,4 +1,11 @@
-import { ELEMENT_METADATA, SSJ_TIERS, getMonsterPartPath } from '../config/contract.js';
+import {
+  ELEMENT_METADATA,
+  ENEMY_HIT_RECOIL_DURATION,
+  ENEMY_SPAWN_ANIM_DURATION,
+  FLANKER_AI_CONFIG,
+  SSJ_TIERS,
+  getMonsterPartPath,
+} from '../config/contract.js';
 import { getImage } from '../engine/assets.js';
 
 const COLOR_HEX_MAP = Object.freeze({
@@ -270,113 +277,216 @@ function drawSsjBackVisuals(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel, walkC
   const pulse = 0.5 + 0.5 * Math.sin(nowSec * 7.5 + walkCycle * 0.6);
   const baseR = Math.max(bodyW, bodyH) * (0.68 + ssjLevel * 0.06);
 
-  // Aura de Ki atrás do corpo
-  ctx.save();
-  const baseAlpha = ctx.globalAlpha;
-  ctx.translate(0, bodyY);
-
-  let innerGlow = 'rgba(250, 204, 21, 0.42)';
-  let midGlow = 'rgba(253, 224, 71, 0.22)';
+  let innerGlow = 'rgba(250, 204, 21, 0.44)';
+  let midGlow = 'rgba(253, 224, 71, 0.24)';
   let outerGlow = 'rgba(250, 204, 21, 0)';
-  let flameColor = '#fde047';
-  let flameCore = '#fef9c3';
+  let flameColor = '#facc15';
+  let flameCore = '#fef08a';
+  let sparkColor = '#fef9c3';
 
   if (ssjLevel === 2) {
-    innerGlow = 'rgba(253, 224, 71, 0.50)';
-    midGlow = 'rgba(250, 204, 21, 0.26)';
-    flameColor = '#fef08a';
+    innerGlow = 'rgba(253, 224, 71, 0.52)';
+    midGlow = 'rgba(250, 204, 21, 0.28)';
+    flameColor = '#fde047';
+    flameCore = '#fef9c3';
+    sparkColor = '#bae6fd';
   } else if (ssjLevel === 3) {
-    innerGlow = 'rgba(251, 191, 36, 0.58)';
-    midGlow = 'rgba(253, 224, 71, 0.30)';
+    innerGlow = 'rgba(251, 191, 36, 0.60)';
+    midGlow = 'rgba(253, 224, 71, 0.32)';
     flameColor = '#fbbf24';
-    flameCore = '#fef08a';
+    flameCore = '#fde047';
+    sparkColor = '#fef9c3';
   } else if (ssjLevel === 4) {
-    innerGlow = 'rgba(244, 63, 94, 0.54)';
+    innerGlow = 'rgba(244, 63, 94, 0.56)';
     midGlow = 'rgba(225, 29, 72, 0.28)';
     outerGlow = 'rgba(225, 29, 72, 0)';
     flameColor = '#f43f5e';
     flameCore = '#fda4af';
+    sparkColor = '#fecdd3';
   } else if (ssjLevel >= 5) {
-    innerGlow = 'rgba(56, 189, 248, 0.56)';
-    midGlow = 'rgba(186, 230, 253, 0.28)';
+    innerGlow = 'rgba(56, 189, 248, 0.58)';
+    midGlow = 'rgba(186, 230, 253, 0.30)';
     outerGlow = 'rgba(56, 189, 248, 0)';
     flameColor = '#38bdf8';
     flameCore = '#e0f2fe';
+    sparkColor = '#bae6fd';
   }
 
-  const auraGrad = ctx.createRadialGradient(0, 0, baseR * 0.2, 0, 0, baseR * (1.28 + pulse * 0.14));
+  // Aura de Ki em 4 camadas atrás do corpo (preservando baseAlpha em todos os passos)
+  ctx.save();
+  const baseAlpha = ctx.globalAlpha;
+
+  // Camada 1: Anel duplo pulsante de impacto/pressão no chão sob os pés
+  if (!isGhost) {
+    const feetY = 20 * unitScale;
+    const waveSpeed = 1.6 + ssjLevel * 0.24;
+    const wavePhase = (nowSec * waveSpeed) % 1;
+    const innerRx = baseR * (0.86 + ssjLevel * 0.04 + pulse * 0.07);
+    const innerRy = innerRx * 0.40;
+    const outerRx = baseR * (0.84 + wavePhase * (0.48 + ssjLevel * 0.06));
+    const outerRy = outerRx * 0.41;
+
+    ctx.strokeStyle = tier?.borderColor || flameColor;
+    ctx.lineWidth = (1.6 + ssjLevel * 0.28) * unitScale;
+    ctx.globalAlpha = baseAlpha * (0.42 + pulse * 0.24);
+    ctx.beginPath();
+    ctx.ellipse(0, feetY, innerRx, innerRy, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = flameCore;
+    ctx.lineWidth = Math.max(1.1, (2.2 - wavePhase * 1.1) * unitScale);
+    ctx.globalAlpha = baseAlpha * (1 - wavePhase) * (0.36 + ssjLevel * 0.05);
+    ctx.beginPath();
+    ctx.ellipse(0, feetY, outerRx, outerRy, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = baseAlpha;
+  }
+
+  ctx.translate(0, bodyY);
+
+  // Camada 2: Núcleo radial luminoso vibrante atrás do corpo
+  const coreRadius = baseR * (1.28 + ssjLevel * 0.05 + pulse * 0.14);
+  const auraGrad = ctx.createRadialGradient(0, 0, baseR * 0.18, 0, 0, coreRadius);
   auraGrad.addColorStop(0, innerGlow);
-  auraGrad.addColorStop(0.55, midGlow);
+  auraGrad.addColorStop(0.52, midGlow);
   auraGrad.addColorStop(1, outerGlow);
   ctx.fillStyle = auraGrad;
+  ctx.globalAlpha = baseAlpha * (0.86 + pulse * 0.14);
   ctx.beginPath();
-  ctx.ellipse(0, 2 * unitScale, baseR * (1.16 + pulse * 0.12), baseR * (1.24 + pulse * 0.14), 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 2 * unitScale, coreRadius * 0.94, coreRadius * 1.04, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.globalAlpha = baseAlpha;
 
   if (!isGhost) {
-    // Línguas de ki flamejantes ao redor
-    const tongueCount = 6 + ssjLevel * 2;
-    for (let i = 0; i < tongueCount; i += 1) {
-      const a = (Math.PI * 2 * i) / tongueCount + Math.sin(nowSec * 5 + i) * 0.12;
-      const wave = 0.78 + 0.28 * Math.sin(nowSec * 11 + i * 1.7);
-      const rIn = baseR * 0.56;
-      const rOut = baseR * (0.98 + ssjLevel * 0.08) * wave;
-      const spread = 0.22;
+    // Camada 3: Chamas de Ki curvas orgânicas subindo ao redor do corpo (curvas Bézier fluidas)
+    const outerFlameCount = 7 + ssjLevel * 2;
+    for (let i = 0; i < outerFlameCount; i += 1) {
+      const tNorm = i / Math.max(1, outerFlameCount - 1);
+      const spreadAngle = -Math.PI * 0.92 + tNorm * Math.PI * 0.84;
+      const sway = Math.sin(nowSec * (6.2 + (i % 3) * 1.3) + i * 1.7) * (4.5 + ssjLevel * 1.1) * unitScale;
+      const wave = 0.82 + 0.24 * Math.sin(nowSec * 9.5 + i * 2.1);
+
+      const bx = Math.cos(spreadAngle) * baseR * 0.54;
+      const by = Math.sin(spreadAngle) * baseR * 0.36 + bodyH * 0.36;
+      const halfBaseW = (6.5 + ssjLevel * 1.1) * unitScale;
+      const flameH = (bodyH * (0.78 + ssjLevel * 0.12) + 12 * unitScale) * wave;
+      const tipX = bx * 1.24 + sway;
+      const tipY = by - flameH;
+
       ctx.fillStyle = i % 2 === 0 ? flameColor : flameCore;
-      ctx.globalAlpha = baseAlpha * (i % 2 === 0 ? 0.34 : 0.22) * (0.8 + pulse * 0.2);
+      ctx.globalAlpha = baseAlpha * (i % 2 === 0 ? 0.34 : 0.24) * (0.82 + pulse * 0.18);
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a - spread) * rIn, Math.sin(a - spread) * rIn * 0.9);
-      ctx.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut - 6 * unitScale);
-      ctx.lineTo(Math.cos(a + spread) * rIn, Math.sin(a + spread) * rIn * 0.9);
+      ctx.moveTo(bx - halfBaseW, by);
+      ctx.bezierCurveTo(
+        bx - halfBaseW * 1.35 + sway * 0.25,
+        by - flameH * 0.34,
+        tipX - halfBaseW * 0.45,
+        by - flameH * 0.72,
+        tipX,
+        tipY
+      );
+      ctx.bezierCurveTo(
+        tipX + halfBaseW * 0.45,
+        by - flameH * 0.72,
+        bx + halfBaseW * 1.35 + sway * 0.25,
+        by - flameH * 0.34,
+        bx + halfBaseW,
+        by
+      );
+      ctx.quadraticCurveTo(bx, by + 4 * unitScale, bx - halfBaseW, by);
       ctx.closePath();
       ctx.fill();
     }
-    ctx.globalAlpha = baseAlpha;
 
-    // Anel sutil de base da aura (mantém identidade do tier)
-    if (tier?.borderColor) {
-      ctx.strokeStyle = tier.borderColor;
-      ctx.lineWidth = (1.6 + ssjLevel * 0.25) * unitScale;
-      ctx.globalAlpha = baseAlpha * (0.45 + pulse * 0.25);
+    // Línguas internas de Ki mais brilhantes
+    const innerFlameCount = 4 + ssjLevel;
+    for (let i = 0; i < innerFlameCount; i += 1) {
+      const ratio = (i + 0.5) / innerFlameCount;
+      const bx = (ratio - 0.5) * bodyW * 0.88;
+      const by = bodyH * 0.38;
+      const sway = Math.cos(nowSec * 8.4 + i * 2.3) * 4.2 * unitScale;
+      const flameH = bodyH * (0.68 + ssjLevel * 0.09) * (0.85 + 0.2 * Math.sin(nowSec * 11 + i));
+      const halfBaseW = (4.5 + ssjLevel * 0.65) * unitScale;
+
+      ctx.fillStyle = flameCore;
+      ctx.globalAlpha = baseAlpha * (0.26 + pulse * 0.12);
       ctx.beginPath();
-      ctx.ellipse(0, 4 * unitScale, baseR * (0.95 + pulse * 0.06), baseR * (0.72 + pulse * 0.05), 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = baseAlpha;
+      ctx.moveTo(bx - halfBaseW, by);
+      ctx.quadraticCurveTo(bx - halfBaseW * 1.1 + sway * 0.3, by - flameH * 0.48, bx + sway, by - flameH);
+      ctx.quadraticCurveTo(bx + halfBaseW * 1.1 + sway * 0.3, by - flameH * 0.48, bx + halfBaseW, by);
+      ctx.closePath();
+      ctx.fill();
     }
+
+    // Camada 4 (traseira): Faíscas contínuas subindo pela aura
+    const backSparkCount = 3 + ssjLevel * 2;
+    for (let i = 0; i < backSparkCount; i += 1) {
+      const phase = (nowSec * (1.15 + (i % 3) * 0.28 + ssjLevel * 0.08) + i * 0.31) % 1;
+      const sx = Math.sin(i * 2.37 + nowSec * 2.9) * baseR * 0.82;
+      const sy = bodyH * 0.48 - phase * (bodyH * 1.55 + ssjLevel * 7 * unitScale);
+      const sparkR = (1.6 + (1 - phase) * (1.1 + ssjLevel * 0.22)) * unitScale;
+      ctx.fillStyle = i % 2 === 0 ? sparkColor : flameColor;
+      ctx.globalAlpha = baseAlpha * Math.sin(phase * Math.PI) * 0.78;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, sparkR * 0.75, sparkR * 1.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = baseAlpha;
   }
   ctx.restore();
 
-  // SSJ 3: Cabelão dourado longo esvoaçante caindo atrás do corpo (SEM auréola/halo)
+  // SSJ 3: Cabelão dourado longo e volumoso esvoaçando para trás e para baixo (SEM coroa e SEM auréola/halo)
   if (ssjLevel === 3) {
-    const sway = Math.sin(nowSec * 6.5 + walkCycle) * 4 * unitScale;
-    const hairTopY = bodyY - bodyH * 0.48;
-    const hairBottomY = bodyY + bodyH * 0.72;
+    const sway = Math.sin(nowSec * 6.5 + walkCycle) * 4.5 * unitScale;
+    const hairTopY = bodyY - bodyH * 0.44;
+    const hairBottomY = bodyY + bodyH * 0.76;
     ctx.save();
+    const hairAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = hairAlpha;
     ctx.fillStyle = '#fbbf24';
     ctx.strokeStyle = '#92400e';
     ctx.lineWidth = Math.max(1.4, 1.8 * unitScale);
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(-bodyW * 0.34, hairTopY);
-    ctx.quadraticCurveTo(-bodyW * 0.74, bodyY + bodyH * 0.08, -bodyW * 0.56 + sway, hairBottomY);
-    ctx.lineTo(-bodyW * 0.28 + sway * 0.8, hairBottomY - 8 * unitScale);
-    ctx.lineTo(-bodyW * 0.14 + sway * 0.6, hairBottomY + 6 * unitScale);
-    ctx.lineTo(0 + sway * 0.5, hairBottomY - 6 * unitScale);
-    ctx.lineTo(bodyW * 0.16 + sway * 0.6, hairBottomY + 5 * unitScale);
-    ctx.lineTo(bodyW * 0.32 + sway * 0.8, hairBottomY - 8 * unitScale);
-    ctx.lineTo(bodyW * 0.56 + sway, hairBottomY);
-    ctx.quadraticCurveTo(bodyW * 0.74, bodyY + bodyH * 0.08, bodyW * 0.34, hairTopY);
+    ctx.moveTo(-bodyW * 0.36, hairTopY);
+    ctx.bezierCurveTo(
+      -bodyW * 0.78,
+      bodyY - bodyH * 0.14,
+      -bodyW * 0.84 + sway * 0.4,
+      bodyY + bodyH * 0.24,
+      -bodyW * 0.62 + sway,
+      hairBottomY
+    );
+    ctx.lineTo(-bodyW * 0.36 + sway * 0.85, hairBottomY - 10 * unitScale);
+    ctx.lineTo(-bodyW * 0.20 + sway * 0.70, hairBottomY + 8 * unitScale);
+    ctx.lineTo(0 + sway * 0.55, hairBottomY - 8 * unitScale);
+    ctx.lineTo(bodyW * 0.20 + sway * 0.70, hairBottomY + 8 * unitScale);
+    ctx.lineTo(bodyW * 0.36 + sway * 0.85, hairBottomY - 10 * unitScale);
+    ctx.lineTo(bodyW * 0.62 + sway, hairBottomY);
+    ctx.bezierCurveTo(
+      bodyW * 0.84 + sway * 0.4,
+      bodyY + bodyH * 0.24,
+      bodyW * 0.78,
+      bodyY - bodyH * 0.14,
+      bodyW * 0.36,
+      hairTopY
+    );
+    ctx.quadraticCurveTo(0, hairTopY - 3 * unitScale, -bodyW * 0.36, hairTopY);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Mechas internas douradas claras
+    // Camada interna de mechas luminosas da juba SSJ 3
     ctx.fillStyle = '#fde047';
     ctx.beginPath();
-    ctx.moveTo(-bodyW * 0.24, hairTopY + 4 * unitScale);
-    ctx.quadraticCurveTo(-bodyW * 0.52, bodyY + bodyH * 0.12, -bodyW * 0.34 + sway * 0.7, hairBottomY - 10 * unitScale);
-    ctx.lineTo(0 + sway * 0.5, hairBottomY - 14 * unitScale);
-    ctx.lineTo(bodyW * 0.34 + sway * 0.7, hairBottomY - 10 * unitScale);
-    ctx.quadraticCurveTo(bodyW * 0.52, bodyY + bodyH * 0.12, bodyW * 0.24, hairTopY + 4 * unitScale);
+    ctx.moveTo(-bodyW * 0.25, hairTopY + 3 * unitScale);
+    ctx.quadraticCurveTo(-bodyW * 0.58, bodyY + bodyH * 0.14, -bodyW * 0.38 + sway * 0.75, hairBottomY - 12 * unitScale);
+    ctx.lineTo(-bodyW * 0.12 + sway * 0.6, hairBottomY - 2 * unitScale);
+    ctx.lineTo(0 + sway * 0.5, hairBottomY - 16 * unitScale);
+    ctx.lineTo(bodyW * 0.12 + sway * 0.6, hairBottomY - 2 * unitScale);
+    ctx.lineTo(bodyW * 0.38 + sway * 0.75, hairBottomY - 12 * unitScale);
+    ctx.quadraticCurveTo(bodyW * 0.58, bodyY + bodyH * 0.14, bodyW * 0.25, hairTopY + 3 * unitScale);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -453,6 +563,53 @@ function drawSsj4FurAccents(ctx, unitScale, bodyY, bodyW, bodyH) {
   ctx.restore();
 }
 
+function drawSsj3Hair(ctx, unitScale, bodyY, bodyW, bodyH, lookX, nowSec) {
+  const browY = bodyY - bodyH * 0.36;
+  const sway = Math.sin(nowSec * 6.5) * 1.6 * unitScale;
+  const lockX = (Number.isFinite(lookX) ? lookX : 0) * 2.2 * unitScale;
+
+  ctx.save();
+  const baseAlpha = ctx.globalAlpha;
+  ctx.globalAlpha = baseAlpha;
+  ctx.fillStyle = '#fbbf24';
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = Math.max(1.3, 1.7 * unitScale);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Franja/sobrancelha pesada inclinada para trás + mechas laterais fluindo para trás e para baixo (ZERO pontas verticais de coroa e ZERO halo)
+  ctx.beginPath();
+  ctx.moveTo(-bodyW * 0.56 + sway * 0.4, browY + 12 * unitScale);
+  ctx.quadraticCurveTo(-bodyW * 0.64, browY + 2 * unitScale, -bodyW * 0.44, browY - 4 * unitScale);
+  ctx.quadraticCurveTo(0, browY - 8 * unitScale, bodyW * 0.44, browY - 4 * unitScale);
+  ctx.quadraticCurveTo(bodyW * 0.64, browY + 2 * unitScale, bodyW * 0.56 + sway * 0.4, browY + 12 * unitScale);
+  // Recorte lateral direito fluindo para baixo
+  ctx.lineTo(bodyW * 0.40 + sway * 0.2, browY + 5 * unitScale);
+  ctx.quadraticCurveTo(bodyW * 0.22, browY + 2 * unitScale, lockX + 4.5 * unitScale, browY + 3 * unitScale);
+  // 1 mecha distinta caída na testa
+  ctx.quadraticCurveTo(lockX + 2.6 * unitScale, browY + 10 * unitScale, lockX, browY + 15.5 * unitScale);
+  ctx.quadraticCurveTo(lockX - 2.6 * unitScale, browY + 10 * unitScale, lockX - 4.5 * unitScale, browY + 3 * unitScale);
+  // Recorte lateral esquerdo fluindo para baixo
+  ctx.quadraticCurveTo(-bodyW * 0.22, browY + 2 * unitScale, -bodyW * 0.40 + sway * 0.2, browY + 5 * unitScale);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Mechas douradas claras na franja e na mecha frontal
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.moveTo(-bodyW * 0.42, browY + 1 * unitScale);
+  ctx.quadraticCurveTo(0, browY - 5.5 * unitScale, bodyW * 0.42, browY + 1 * unitScale);
+  ctx.quadraticCurveTo(bodyW * 0.20, browY - 0.5 * unitScale, lockX + 2.4 * unitScale, browY + 1.5 * unitScale);
+  ctx.lineTo(lockX, browY + 12 * unitScale);
+  ctx.lineTo(lockX - 2.4 * unitScale, browY + 1.5 * unitScale);
+  ctx.quadraticCurveTo(-bodyW * 0.20, browY - 0.5 * unitScale, -bodyW * 0.42, browY + 1 * unitScale);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function drawSsjSpikyHair(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel, nowSec) {
   if (ssjLevel <= 0) return;
 
@@ -469,12 +626,6 @@ function drawSsjSpikyHair(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel, nowSec)
     highlightFill = '#fef9c3';
     strokeColor = '#b45309';
     heightMult = 1.28;
-  } else if (ssjLevel === 3) {
-    // SSJ 3: front/brow spikes dourados (SEM auréola/halo)
-    mainFill = '#fbbf24';
-    highlightFill = '#fde047';
-    strokeColor = '#92400e';
-    heightMult = 1.18;
   } else if (ssjLevel === 4) {
     mainFill = '#111827';
     highlightFill = '#334155';
@@ -530,12 +681,34 @@ function drawSsjSpikyHair(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel, nowSec)
 }
 
 function drawSsjForegroundEffects(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel, nowSec) {
+  if (ssjLevel <= 0) return;
+
+  // Camada 4 (frontal): faíscas contínuas subindo ao redor do corpo em todos os níveis SSJ
+  const rBase = Math.max(bodyW, bodyH) * 0.72;
+  ctx.save();
+  const baseAlpha = ctx.globalAlpha;
+  ctx.translate(0, bodyY);
+
+  const frontSparkColor =
+    ssjLevel === 4 ? '#fda4af' : ssjLevel >= 5 ? '#e0f2fe' : '#fef9c3';
+  const frontSparkAlt =
+    ssjLevel === 4 ? '#f43f5e' : ssjLevel >= 5 ? '#38bdf8' : '#fde047';
+  const frontSparkCount = 2 + ssjLevel * 2;
+  for (let i = 0; i < frontSparkCount; i += 1) {
+    const phase = (nowSec * (1.35 + (i % 4) * 0.22 + ssjLevel * 0.1) + i * 0.43) % 1;
+    const sx = Math.cos(i * 1.93 + nowSec * 3.1) * rBase * 0.88;
+    const sy = bodyH * 0.46 - phase * (bodyH * 1.48 + ssjLevel * 6 * unitScale);
+    const r = (1.5 + (1 - phase) * (1.0 + ssjLevel * 0.2)) * unitScale;
+    ctx.fillStyle = i % 2 === 0 ? frontSparkColor : frontSparkAlt;
+    ctx.globalAlpha = baseAlpha * Math.sin(phase * Math.PI) * 0.74;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = baseAlpha;
+
   if (ssjLevel === 2) {
     // SSJ 2: Raios elétricos azuis/amarelos estalando ao redor
-    const rBase = Math.max(bodyW, bodyH) * 0.72;
-    ctx.save();
-    const baseAlpha = ctx.globalAlpha;
-    ctx.translate(0, bodyY);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const step = Math.floor(nowSec * 14);
@@ -553,13 +726,10 @@ function drawSsjForegroundEffects(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel,
       ctx.lineTo(Math.cos(a0 - 0.14) * r2, Math.sin(a0 - 0.14) * r2);
       ctx.stroke();
     }
-    ctx.restore();
   } else if (ssjLevel >= 5) {
     // SSJ Deus: 5 pedrinhas/rochas levitando suavemente ao redor do monstro
     const orbitRx = Math.max(bodyW, bodyH) * 0.86;
     const orbitRy = Math.max(bodyW, bodyH) * 0.56;
-    ctx.save();
-    ctx.translate(0, bodyY);
     for (let i = 0; i < 5; i += 1) {
       const angle = nowSec * 1.75 + (i * Math.PI * 2) / 5;
       const hover = Math.sin(nowSec * 4.2 + i * 1.4) * 5.5 * unitScale;
@@ -570,6 +740,7 @@ function drawSsjForegroundEffects(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel,
       ctx.save();
       ctx.translate(rx, ry);
       ctx.rotate(angle * 0.7 + i);
+      ctx.globalAlpha = baseAlpha * 0.94;
       ctx.fillStyle = i % 2 === 0 ? '#64748b' : '#475569';
       ctx.strokeStyle = '#7dd3fc';
       ctx.lineWidth = 1.2 * unitScale;
@@ -584,8 +755,8 @@ function drawSsjForegroundEffects(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel,
       ctx.stroke();
       ctx.restore();
     }
-    ctx.restore();
   }
+  ctx.restore();
 }
 
 function drawMonsterFigure(ctx, entity, unitScale, ghostAlpha = 1) {
@@ -773,6 +944,41 @@ function drawMonsterFigure(ctx, entity, unitScale, ghostAlpha = 1) {
     }
   }
 
+  // 4b. Brilho afiado nos olhos do Flanqueador durante telegrafia de emboscada
+  if (!isGhost && entity.ambushState?.phase === 'windup') {
+    const as = entity.ambushState;
+    const wDur = as.windupDuration || FLANKER_AI_CONFIG.ambushWindup || 0.35;
+    const wProg = clamp01(1 - (as.windupTimer ?? 0) / wDur);
+    const glintPulse = 0.72 + 0.28 * Math.sin(nowSec * 28);
+    const glintSize = (5.2 + wProg * 4.2) * unitScale;
+
+    ctx.save();
+    const baseAlpha = ctx.globalAlpha;
+    for (const dir of [-1, 1]) {
+      const ex = faceShiftX + dir * eyeSpread;
+      ctx.globalAlpha = baseAlpha * (0.78 + wProg * 0.22) * glintPulse;
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.moveTo(ex, eyeY - glintSize * 0.85);
+      ctx.lineTo(ex + glintSize * 0.28, eyeY - glintSize * 0.22);
+      ctx.lineTo(ex + glintSize * 1.15, eyeY);
+      ctx.lineTo(ex + glintSize * 0.28, eyeY + glintSize * 0.22);
+      ctx.lineTo(ex, eyeY + glintSize * 0.85);
+      ctx.lineTo(ex - glintSize * 0.28, eyeY + glintSize * 0.22);
+      ctx.lineTo(ex - glintSize * 1.15, eyeY);
+      ctx.lineTo(ex - glintSize * 0.28, eyeY - glintSize * 0.22);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalAlpha = baseAlpha * 0.95;
+      ctx.fillStyle = '#fff1f2';
+      ctx.beginPath();
+      ctx.arc(ex, eyeY, 2.0 * unitScale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // Boca
   const mouthY = bodyY + bodyH * 0.16 + faceShiftY;
   if (mouthImg) {
@@ -813,9 +1019,13 @@ function drawMonsterFigure(ctx, entity, unitScale, ghostAlpha = 1) {
     drawCrownBadge(ctx, 0, bodyY - bodyH * 0.54, unitScale, Boolean(entity.isBoss));
   }
 
-  // 6b. Cabelo espetado SSJ e efeitos frontais (raios SSJ2 / pedrinhas SSJ Deus)
+  // 6b. Cabelo espetado SSJ e efeitos frontais (cabelo dedicado no SSJ 3; raios SSJ2 / pedrinhas SSJ Deus)
   if (ssjLevel > 0) {
-    drawSsjSpikyHair(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel, nowSec);
+    if (ssjLevel === 3) {
+      drawSsj3Hair(ctx, unitScale, bodyY, bodyW, bodyH, lookX, nowSec);
+    } else {
+      drawSsjSpikyHair(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel, nowSec);
+    }
     if (!isGhost) {
       drawSsjForegroundEffects(ctx, unitScale, bodyY, bodyW, bodyH, ssjLevel, nowSec);
     }
@@ -840,11 +1050,12 @@ function drawElementalAura(ctx, x, y, unitScale, element, walkCycle) {
   const palette = element ? ELEMENT_RENDER_PALETTE[element] : null;
   if (!palette) return;
 
-  const nowPulse = typeof performance !== 'undefined' ? performance.now() * 0.005 : 0;
-  const pulse = 0.5 + 0.5 * Math.sin((walkCycle || 0) * 1.6 + nowPulse);
+  const nowSec = typeof performance !== 'undefined' ? performance.now() * 0.001 : 0;
+  const pulse = 0.5 + 0.5 * Math.sin((walkCycle || 0) * 1.6 + nowSec * 5);
   const baseR = 27 * unitScale;
 
   ctx.save();
+  const baseAlpha = ctx.globalAlpha;
   ctx.translate(x, y + 6 * unitScale);
 
   const grad = ctx.createRadialGradient(0, 0, baseR * 0.25, 0, 0, baseR * 1.42);
@@ -860,6 +1071,67 @@ function drawElementalAura(ctx, x, y, unitScale, element, walkCycle) {
   ctx.beginPath();
   ctx.ellipse(0, 0, baseR * (1.12 + pulse * 0.08), baseR * (0.72 + pulse * 0.05), 0, 0, Math.PI * 2);
   ctx.stroke();
+
+  // Partículas animadas leves por elemento
+  if (element === 'fire') {
+    for (let i = 0; i < 4; i += 1) {
+      const phase = (nowSec * 1.55 + i * 0.25) % 1;
+      const ex = Math.sin(nowSec * 4.2 + i * 2.1) * baseR * 0.78;
+      const ey = baseR * 0.22 - phase * baseR * 1.75;
+      const er = (2.1 + (1 - phase) * 1.5) * Math.min(1.35, unitScale);
+      ctx.globalAlpha = baseAlpha * (1 - phase) * 0.88;
+      ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#fb923c';
+      ctx.beginPath();
+      ctx.arc(ex, ey, er, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (element === 'ice') {
+    for (let i = 0; i < 4; i += 1) {
+      const a = nowSec * 1.9 + (i * Math.PI) / 2;
+      const cx = Math.cos(a) * baseR * 1.12;
+      const cy = Math.sin(a) * baseR * 0.68 - 6 * unitScale;
+      const s = 3.2 * Math.min(1.35, unitScale);
+      ctx.globalAlpha = baseAlpha * 0.86;
+      ctx.fillStyle = i % 2 === 0 ? '#e0f2fe' : '#7dd3fc';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - s);
+      ctx.lineTo(cx + s * 0.72, cy);
+      ctx.lineTo(cx, cy + s);
+      ctx.lineTo(cx - s * 0.72, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (element === 'lightning') {
+    const step = Math.floor(nowSec * 14);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < 3; i += 1) {
+      const a = step * 2.1 + (i * Math.PI * 2) / 3;
+      const r0 = baseR * 0.82;
+      const r1 = baseR * 1.14;
+      const r2 = baseR * 1.32;
+      ctx.globalAlpha = baseAlpha * 0.85;
+      ctx.strokeStyle = i % 2 === 0 ? '#fef08a' : '#facc15';
+      ctx.lineWidth = 1.7 * Math.min(1.3, unitScale);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0 * 0.72 - 6 * unitScale);
+      ctx.lineTo(Math.cos(a + 0.22) * r1, Math.sin(a + 0.22) * r1 * 0.72 - 12 * unitScale);
+      ctx.lineTo(Math.cos(a - 0.12) * r2, Math.sin(a - 0.12) * r2 * 0.72 - 8 * unitScale);
+      ctx.stroke();
+    }
+  } else if (element === 'poison') {
+    for (let i = 0; i < 4; i += 1) {
+      const phase = (nowSec * 1.25 + i * 0.26) % 1;
+      const bx = Math.cos(i * 1.9 + nowSec * 2.4) * baseR * 0.76;
+      const by = baseR * 0.26 - phase * baseR * 1.55;
+      const br = (2.0 + Math.sin(phase * Math.PI) * 1.4) * Math.min(1.35, unitScale);
+      ctx.globalAlpha = baseAlpha * (1 - phase) * 0.84;
+      ctx.fillStyle = i % 2 === 0 ? '#4ade80' : '#bbf7d0';
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 
   ctx.restore();
 }
@@ -1385,6 +1657,150 @@ function drawEntityHpBar(ctx, x, y, unitScale, entity) {
  * @param {Object} entity
  * @param {Object} [options]
  */
+function drawSpawnRift(ctx, x, y, unitScale, entity) {
+  const remaining = Math.max(0, entity.spawnAnimTimer || 0);
+  if (remaining <= 0) return;
+
+  const progress = clamp01(1 - remaining / ENEMY_SPAWN_ANIM_DURATION);
+  const open = Math.sin(progress * Math.PI);
+  const w = (18 + open * 16) * unitScale;
+  const h = (5 + open * 7) * unitScale;
+
+  ctx.save();
+  const baseAlpha = ctx.globalAlpha;
+  ctx.translate(x, y + 18 * unitScale);
+
+  // Fenda sombria irregular no chão (NUNCA usa rgba(5, 4, 14, ...) com razão 20/8.5)
+  ctx.globalAlpha = baseAlpha * (0.75 * open);
+  ctx.fillStyle = 'rgba(7, 5, 8, 0.88)';
+  ctx.beginPath();
+  ctx.moveTo(-w, 0);
+  ctx.quadraticCurveTo(-w * 0.45, -h, 0, -h * 0.7);
+  ctx.quadraticCurveTo(w * 0.45, -h, w, 0);
+  ctx.quadraticCurveTo(w * 0.45, h, 0, h * 0.7);
+  ctx.quadraticCurveTo(-w * 0.45, h, -w, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Contorno místico da fenda
+  const elemColor = entity.element && ELEMENT_RENDER_PALETTE[entity.element]
+    ? ELEMENT_RENDER_PALETTE[entity.element].ringRgba
+    : 'rgba(192, 132, 252, 0.75)';
+  ctx.strokeStyle = elemColor;
+  ctx.lineWidth = 1.8 * unitScale;
+  ctx.stroke();
+
+  // Poeira sombria expandindo
+  for (let i = 0; i < 6; i += 1) {
+    const a = (Math.PI * 2 * i) / 6 + 0.35;
+    const dist = (6 + progress * 24) * unitScale;
+    const px = Math.cos(a) * dist;
+    const py = Math.sin(a) * dist * 0.45 - progress * 8 * unitScale;
+    const pr = (3.4 * (1 - progress * 0.65)) * unitScale;
+    ctx.globalAlpha = baseAlpha * (1 - progress) * 0.72;
+    ctx.fillStyle = i % 2 === 0 ? '#1c1320' : '#070508';
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(0.8, pr), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawAmbushWindupTelegraph(ctx, x, y, unitScale, entity) {
+  const as = entity.ambushState;
+  if (!as || as.phase !== 'windup') return;
+
+  const dirX = Number.isFinite(as.dirX) ? as.dirX : Math.cos(entity.facingAngle || 0);
+  const dirY = Number.isFinite(as.dirY) ? as.dirY : Math.sin(entity.facingAngle || 0);
+  const len = Math.hypot(dirX, dirY) || 1;
+  const angle = Math.atan2(dirY / len, dirX / len);
+
+  const duration = as.windupDuration || FLANKER_AI_CONFIG.ambushWindup || 0.35;
+  const remaining = Math.max(0, as.windupTimer ?? 0);
+  const progress = clamp01(1 - remaining / duration);
+  const wedgeLen = 82 * unitScale;
+  const halfW = 14 * unitScale;
+
+  ctx.save();
+  const baseAlpha = ctx.globalAlpha;
+  ctx.translate(x, y + 6 * unitScale);
+  ctx.rotate(angle);
+
+  // Cunha carmesim curta no chão
+  const grad = ctx.createLinearGradient(8 * unitScale, 0, wedgeLen, 0);
+  grad.addColorStop(0, `rgba(225, 29, 72, ${0.26 + progress * 0.24})`);
+  grad.addColorStop(0.75, `rgba(244, 63, 94, ${0.34 + progress * 0.26})`);
+  grad.addColorStop(1, 'rgba(244, 63, 94, 0.06)');
+  ctx.globalAlpha = baseAlpha;
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(8 * unitScale, -halfW * 0.45);
+  ctx.lineTo(wedgeLen - 12 * unitScale, -halfW);
+  ctx.lineTo(wedgeLen, 0);
+  ctx.lineTo(wedgeLen - 12 * unitScale, halfW);
+  ctx.lineTo(8 * unitScale, halfW * 0.45);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = progress > 0.68 ? '#fda4af' : '#f43f5e';
+  ctx.lineWidth = 2.0 * unitScale;
+  ctx.stroke();
+
+  // Seta indicadora avançando na cunha
+  const tipX = 18 * unitScale + (wedgeLen - 20 * unitScale) * progress;
+  ctx.fillStyle = '#fff1f2';
+  ctx.beginPath();
+  ctx.moveTo(tipX, 0);
+  ctx.lineTo(tipX - 11 * unitScale, -6.5 * unitScale);
+  ctx.lineTo(tipX - 7.5 * unitScale, 0);
+  ctx.lineTo(tipX - 11 * unitScale, 6.5 * unitScale);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawAmbushLungeTrail(ctx, x, y, unitScale, entity) {
+  const as = entity.ambushState;
+  if (!as || as.phase !== 'lunging') return;
+
+  const dirX = Number.isFinite(as.dirX) ? as.dirX : Math.cos(entity.facingAngle || 0);
+  const dirY = Number.isFinite(as.dirY) ? as.dirY : Math.sin(entity.facingAngle || 0);
+  const len = Math.hypot(dirX, dirY) || 1;
+  const nx = dirX / len;
+  const ny = dirY / len;
+  const px = -ny;
+  const py = nx;
+
+  for (let i = 2; i >= 1; i -= 1) {
+    const dist = i * 14 * unitScale;
+    ctx.save();
+    ctx.translate(x - nx * dist, y - ny * dist);
+    ctx.fillStyle = i === 1 ? 'rgba(225, 29, 72, 0.28)' : 'rgba(7, 5, 8, 0.30)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 20 * unitScale, 14 * unitScale, Math.atan2(ny, nx), 0, Math.PI * 2);
+    ctx.fill();
+    drawMonsterFigure(ctx, entity, unitScale, 0.36 - i * 0.10);
+    ctx.restore();
+  }
+
+  // Traços curtos de estocada carmesim
+  ctx.save();
+  ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+  ctx.lineWidth = 2.2 * unitScale;
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    const ox = px * side * 11 * unitScale;
+    const oy = py * side * 11 * unitScale;
+    ctx.beginPath();
+    ctx.moveTo(x + ox - nx * 10 * unitScale, y + oy - ny * 10 * unitScale);
+    ctx.lineTo(x + ox - nx * 40 * unitScale, y + oy - ny * 40 * unitScale);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawMonster(ctx, entity, options = {}) {
   if (!ctx || !entity) return;
 
@@ -1404,7 +1820,7 @@ export function drawMonster(ctx, entity, options = {}) {
   const deathProgress = clamp01(entity.deathAnimProgress || 0);
   const isDying = deathProgress > 0;
 
-  // 1. Telegrafos de solo (slam do chefe, investida Tier 3 e linha de mira ranged)
+  // 1. Telegrafos de solo (slam do chefe, investida Tier 3, emboscada e linha de mira ranged)
   if (!isDying) {
     if (entity.bossState) {
       drawBossTelegraph(ctx, x, y, entity.bossState);
@@ -1412,18 +1828,24 @@ export function drawMonster(ctx, entity, options = {}) {
     if (entity.chargeState?.phase === 'windup') {
       drawTier3ChargeTelegraph(ctx, x, y, unitScale, entity);
     }
+    if (entity.ambushState?.phase === 'windup') {
+      drawAmbushWindupTelegraph(ctx, x, y, unitScale, entity);
+    }
     if (entity.archetype === 'ranged' && entity.rangedState?.phase === 'windup') {
       drawRangedAimLine(ctx, x, y, unitScale, entity);
     }
   }
 
-  // 2. Auras de Tier / Chefe / Fúria / Elemental no solo
+  // 2. Auras de Tier / Chefe / Fúria / Elemental no solo + fenda de surgimento
   drawTierOrBossAura(ctx, x, y, unitScale, entity.tierIndex, Boolean(entity.isBoss), entity.walkCycle);
   if (entity.isBoss && entity.bossState?.isEnraged) {
     drawBossFuryAura(ctx, x, y, unitScale, entity);
   }
   if (entity.element && ELEMENT_METADATA[entity.element]) {
     drawElementalAura(ctx, x, y, unitScale, entity.element, entity.walkCycle);
+  }
+  if (!isDying && (entity.spawnAnimTimer || 0) > 0) {
+    drawSpawnRift(ctx, x, y, unitScale, entity);
   }
 
   // 3. Sombra oval de contato no chão (elipse primária preservada para rastreamento CDP quando deathAnimProgress === 0)
@@ -1456,7 +1878,7 @@ export function drawMonster(ctx, entity, options = {}) {
     ctx.restore();
   }
 
-  // 4. Rastro translúcido durante o dash ou investida Tier 3
+  // 4. Rastro translúcido durante o dash, investida Tier 3 ou estocada de emboscada
   if (!isDying) {
     if (entity.isDashing) {
       const dx = Math.cos(facingAngle);
@@ -1474,10 +1896,12 @@ export function drawMonster(ctx, entity, options = {}) {
       }
     } else if (entity.chargeState?.phase === 'charging') {
       drawTier3ChargeStreak(ctx, x, y, unitScale, entity);
+    } else if (entity.ambushState?.phase === 'lunging') {
+      drawAmbushLungeTrail(ctx, x, y, unitScale, entity);
     }
   }
 
-  // 5. Monstro principal (com piscada de invulnerabilidade e animação de morte)
+  // 5. Monstro principal (ctx.translate(x, y) antes de spawn/recoil/morte para preservar runMonsterAlphaRegression)
   ctx.save();
   if (!isDying) {
     if ((entity.invulnTimer || 0) > 0 && !entity.isDashing) {
@@ -1493,6 +1917,31 @@ export function drawMonster(ctx, entity, options = {}) {
     const shrink = Math.max(0.05, 1 - Math.pow(deathProgress, 0.85) * 0.92);
     ctx.scale(shrink, shrink);
     ctx.globalAlpha *= Math.max(0, 1 - Math.pow(deathProgress, 1.35));
+  } else {
+    // Escala elástica e fade-in no surgimento (0.28 -> 1.0)
+    if ((entity.spawnAnimTimer || 0) > 0) {
+      const spawnProgress = clamp01(1 - entity.spawnAnimTimer / ENEMY_SPAWN_ANIM_DURATION);
+      const elastic = 1 + Math.sin(spawnProgress * Math.PI * 1.45) * (1 - spawnProgress) * 0.22;
+      const baseScale = 0.28 + 0.72 * (1 - Math.pow(1 - spawnProgress, 2.2)) * elastic;
+      const sx = baseScale * (1 - (1 - spawnProgress) * 0.12 * Math.cos(spawnProgress * Math.PI * 2));
+      const sy = baseScale * (1 + (1 - spawnProgress) * 0.14 * Math.cos(spawnProgress * Math.PI * 2));
+      ctx.scale(sx, sy);
+      ctx.globalAlpha *= clamp01(0.18 + spawnProgress * 0.82);
+    }
+    // Recuo direcional e squash-and-stretch elástico no impacto
+    if ((entity.hitRecoilTimer || 0) > 0) {
+      const recoilProgress = clamp01(1 - entity.hitRecoilTimer / ENEMY_HIT_RECOIL_DURATION);
+      const impulse = Math.sin(recoilProgress * Math.PI);
+      const dirX = Number.isFinite(entity.hitRecoilDirX) ? entity.hitRecoilDirX : 0;
+      const dirY = Number.isFinite(entity.hitRecoilDirY) ? entity.hitRecoilDirY : 0;
+      const mag = Math.hypot(dirX, dirY);
+      if (mag > 0.001) {
+        const offsetDist = 7.5 * unitScale * impulse * (1 - recoilProgress * 0.35);
+        ctx.translate((dirX / mag) * offsetDist, (dirY / mag) * offsetDist);
+      }
+      const squash = impulse * 0.24;
+      ctx.scale(1 + squash, 1 - squash * 0.82);
+    }
   }
   drawMonsterFigure(ctx, entity, unitScale, 1);
   ctx.restore();

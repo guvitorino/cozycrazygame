@@ -255,6 +255,34 @@ export const BOSS_CONFIG = Object.freeze({
   ringProjectileDamageMultiplier: 0.9,
 });
 
+export const ENEMY_SPAWN_ANIM_DURATION = 0.35;
+export const ENEMY_HIT_RECOIL_DURATION = 0.16;
+
+export const FLANKER_AI_CONFIG = Object.freeze({
+  minStageIndex: 1,            // A partir da Fase 2 (stageIndex >= 1)
+  baseFlankerChance: 0.20,     // 20% na Fase 2 (stageIndex = 1)
+  maxFlankerChance: 0.35,      // 35% na Fase 10 (stageIndex = 9)
+  interceptorChance: 0.30,     // 30% dos inimigos melee a partir da Fase 2
+  ambushTriggerDist: 145,      // Distância máxima para iniciar windup de emboscada (px)
+  ambushWindup: 0.35,          // Duração da telegrafia antes da estocada (s)
+  ambushLungeDuration: 0.20,   // Duração da estocada rápida (s)
+  ambushSpeedMultiplier: 2.6,  // Multiplicador de velocidade na estocada
+  ambushCooldown: 3.8,         // Cooldown entre emboscadas (s)
+  ambushDamageMultiplier: 1.25,// +25% de dano ao acertar pelas costas
+  rearConeCosThreshold: -0.25, // dot(playerFacing, toEnemy) <= -0.25 caracteriza costas
+});
+
+export function getFlankerChanceForStage(stageIndex) {
+  const idx = Math.max(0, Math.min(9, Number(stageIndex) || 0));
+  if (idx < FLANKER_AI_CONFIG.minStageIndex) return 0;
+  const span = 9 - FLANKER_AI_CONFIG.minStageIndex;
+  const t = span > 0 ? (idx - FLANKER_AI_CONFIG.minStageIndex) / span : 1;
+  return (
+    FLANKER_AI_CONFIG.baseFlankerChance +
+    t * (FLANKER_AI_CONFIG.maxFlankerChance - FLANKER_AI_CONFIG.baseFlankerChance)
+  );
+}
+
 // ============================================================
 // Atualização v3 — Transições 3s e Modo Super Saiyajin (SSJ)
 // ============================================================

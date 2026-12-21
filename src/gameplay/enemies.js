@@ -4,6 +4,9 @@ import {
   ARENA_PADDING,
   BOSS_CONFIG,
   ELEMENT_KEYS,
+  ENEMY_HIT_RECOIL_DURATION,
+  ENEMY_SPAWN_ANIM_DURATION,
+  FLANKER_AI_CONFIG,
   MONSTER_COLORS,
   MONSTER_PARTS,
   PUDDLE_CONFIG,
@@ -13,6 +16,7 @@ import {
   buildMonsterAppearance,
   computeEnemyStatsForLevel,
   getElementalChanceForStage,
+  getFlankerChanceForStage,
   getRangedChanceForStage,
 } from '../config/contract.js';
 import { pickTierIndexForProgress } from './levels.js';
@@ -97,6 +101,18 @@ function clampToPlayableBounds(x, y) {
   };
 }
 
+function getCosToEnemy(player, enemy) {
+  const toEnemyX = enemy.x - player.x;
+  const toEnemyY = enemy.y - player.y;
+  const dist = Math.hypot(toEnemyX, toEnemyY) || 1;
+  const facing = player.facingAngle || 0;
+  return (Math.cos(facing) * toEnemyX + Math.sin(facing) * toEnemyY) / dist;
+}
+
+function isBehindPlayer(player, enemy) {
+  return getCosToEnemy(player, enemy) <= FLANKER_AI_CONFIG.rearConeCosThreshold;
+}
+
 function createPuddle(x, y, element, stageNumber) {
   const pos = clampToPlayableBounds(x, y);
   return {
@@ -139,7 +155,7 @@ export function createStageWaveState(stageConfig, stageTiers) {
 /**
  * Instancia um inimigo (ou o chefe Rei Monstro) conforme o nível global, fase, arquétipo e elemento.
  *
- * @param {{ tierIndex?: number, level: number, stageConfig?: Object, isBoss?: boolean, isRanged?: boolean | null, element?: string | null, x?: number, y?: number }} params
+ * @param {{ tierIndex?: number, level: number, stageConfig?: Object, isBoss?: boolean, isRanged?: boolean | null, aiRole?: 'chaser'|'interceptor'|'flanker'|null, element?: string | null, x?: number, y?: number }} params
  */
 export function spawnEnemy({
   tierIndex = 0,
@@ -147,6 +163,7 @@ export function spawnEnemy({
   stageConfig = null,
   isBoss = false,
   isRanged = null,
+  aiRole = null,
   element = undefined,
   x,
   y,
@@ -238,6 +255,36 @@ export function spawnEnemy({
         }
       : null;
 
+  let resolvedAiRole = 'chaser';
+  if (archetype === 'melee' && !isBoss) {
+    if (aiRole === 'chaser' || aiRole === 'interceptor' || aiRole === 'flanker') {
+      resolvedAiRole = aiRole;
+    } else if (stageIndex >= FLANKER_AI_CONFIG.minStageIndex) {
+      const flankerChance = getFlankerChanceForStage(stageIndex);
+      const roll = Math.random();
+      if (roll < flankerChance) {
+        resolvedAiRole = 'flanker';
+      } else if (roll < flankerChance + FLANKER_AI_CONFIG.interceptorChance) {
+        resolvedAiRole = 'interceptor';
+      }
+    }
+  }
+
+  const ambushState =
+    resolvedAiRole === 'flanker' && archetype === 'melee' && !isBoss
+      ? {
+          phase: 'ready',
+          cooldownTimer: 0.9 + Math.random() * 1.1,
+          windupTimer: 0,
+          windupDuration: FLANKER_AI_CONFIG.ambushWindup,
+          lungeTimer: 0,
+          lungeDuration: FLANKER_AI_CONFIG.ambushLungeDuration,
+          dirX: 1,
+          dirY: 0,
+          hitPlayerThisLunge: false,
+        }
+      : null;
+
   return {
     x: spawnPos.x,
     y: spawnPos.y,
@@ -252,6 +299,10 @@ export function spawnEnemy({
     isDashing: false,
     invulnTimer: 0,
     hitFlashTimer: 0,
+    spawnAnimTimer: ENEMY_SPAWN_ANIM_DURATION,
+    hitRecoilTimer: 0,
+    hitRecoilDirX: 0,
+    hitRecoilDirY: 0,
     burnTimer: 0,
     burnDps: 0,
     slowTimer: 0,
@@ -263,8 +314,11 @@ export function spawnEnemy({
     bossState,
     element: resolvedElement,
     archetype,
+    aiRole: resolvedAiRole,
+    orbitSign: Math.random() < 0.5 ? 1 : -1,
     rangedState,
     chargeState,
+    ambushState,
     level: baseStats.level,
     damage,
     moveSpeed,
@@ -364,6 +418,8 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
   const tier3Charges = [];
   const weaknessHits = [];
   const debuffEvents = [];
+  const ambushHits = [];
+  const enemyMeleeSwings = [];
 
   const applyEnemyDamage = (rawDamage, element, hitX, hitY, triggerInvuln = true) => {
     const out = {};
@@ -397,6 +453,8 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
 
   for (const enemy of enemies) {
     enemy.attackCooldownTimer = Math.max(0, (enemy.attackCooldownTimer || 0) - safeDt);
+    enemy.spawnAnimTimer = Math.max(0, (enemy.spawnAnimTimer || 0) - safeDt);
+    enemy.hitRecoilTimer = Math.max(0, (enemy.hitRecoilTimer || 0) - safeDt);
 
     if (enemy.isSwinging) {
       enemy.swingTimer += safeDt;
@@ -588,53 +646,139 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
           rs.cooldownTimer = RANGED_ENEMY_CONFIG.cooldown;
         }
       }
-    } else if (enemy.chargeState) {
-      const cs = enemy.chargeState;
-      if (cs.phase === 'ready') {
-        cs.cooldownTimer = Math.max(0, cs.cooldownTimer - safeDt);
-        if (
-          cs.cooldownTimer <= 0 &&
-          enemy.enteredArena &&
-          dist >= TIER3_CHARGE_CONFIG.minTriggerDist &&
-          dist <= TIER3_CHARGE_CONFIG.maxTriggerDist
-        ) {
-          cs.phase = 'windup';
-          cs.windupTimer = cs.windupDuration;
-          cs.dirX = dx / dist;
-          cs.dirY = dy / dist;
-          cs.hitPlayerThisCharge = false;
+    } else {
+      if (enemy.chargeState) {
+        const cs = enemy.chargeState;
+        const ambushBusy =
+          enemy.ambushState?.phase === 'windup' || enemy.ambushState?.phase === 'lunging';
+        if (cs.phase === 'ready') {
+          cs.cooldownTimer = Math.max(0, cs.cooldownTimer - safeDt);
+          if (
+            !ambushBusy &&
+            cs.cooldownTimer <= 0 &&
+            enemy.enteredArena &&
+            dist >= TIER3_CHARGE_CONFIG.minTriggerDist &&
+            dist <= TIER3_CHARGE_CONFIG.maxTriggerDist
+          ) {
+            cs.phase = 'windup';
+            cs.windupTimer = cs.windupDuration;
+            cs.dirX = dx / dist;
+            cs.dirY = dy / dist;
+            cs.hitPlayerThisCharge = false;
+            pauseStandardMovement = true;
+            enemy.facingAngle = Math.atan2(cs.dirY, cs.dirX);
+          }
+        } else if (cs.phase === 'windup') {
           pauseStandardMovement = true;
           enemy.facingAngle = Math.atan2(cs.dirY, cs.dirX);
-        }
-      } else if (cs.phase === 'windup') {
-        pauseStandardMovement = true;
-        enemy.facingAngle = Math.atan2(cs.dirY, cs.dirX);
-        cs.windupTimer -= safeDt;
-        if (cs.windupTimer <= 0) {
-          cs.phase = 'charging';
-          cs.chargeTimer = cs.chargeDuration;
-          tier3Charges.push({ x: enemy.x, y: enemy.y });
-        }
-      } else if (cs.phase === 'charging') {
-        pauseStandardMovement = true;
-        enemy.facingAngle = Math.atan2(cs.dirY, cs.dirX);
-        const chargeSpeed = effectiveSpeed * TIER3_CHARGE_CONFIG.speedMultiplier;
-        enemy.x += cs.dirX * chargeSpeed * safeDt;
-        enemy.y += cs.dirY * chargeSpeed * safeDt;
-        enemy.walkCycle += safeDt * (8 + chargeSpeed * 0.03);
+          cs.windupTimer -= safeDt;
+          if (cs.windupTimer <= 0) {
+            cs.phase = 'charging';
+            cs.chargeTimer = cs.chargeDuration;
+            tier3Charges.push({ x: enemy.x, y: enemy.y });
+          }
+        } else if (cs.phase === 'charging') {
+          pauseStandardMovement = true;
+          enemy.facingAngle = Math.atan2(cs.dirY, cs.dirX);
+          const chargeSpeed = effectiveSpeed * TIER3_CHARGE_CONFIG.speedMultiplier;
+          enemy.x += cs.dirX * chargeSpeed * safeDt;
+          enemy.y += cs.dirY * chargeSpeed * safeDt;
+          enemy.walkCycle += safeDt * (8 + chargeSpeed * 0.03);
 
-        const cDist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
-        if (!cs.hitPlayerThisCharge && cDist <= enemy.radius + player.radius + 6) {
-          const dealt = applyEnemyDamage(enemy.damage, enemy.element, player.x, player.y, true);
-          if (dealt > 0) {
-            cs.hitPlayerThisCharge = true;
+          const cDist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+          if (!cs.hitPlayerThisCharge && cDist <= enemy.radius + player.radius + 6) {
+            const dealt = applyEnemyDamage(enemy.damage, enemy.element, player.x, player.y, true);
+            if (dealt > 0) {
+              cs.hitPlayerThisCharge = true;
+            }
+          }
+
+          cs.chargeTimer -= safeDt;
+          if (cs.chargeTimer <= 0) {
+            cs.phase = 'ready';
+            cs.cooldownTimer = TIER3_CHARGE_CONFIG.cooldown;
           }
         }
+      }
 
-        cs.chargeTimer -= safeDt;
-        if (cs.chargeTimer <= 0) {
-          cs.phase = 'ready';
-          cs.cooldownTimer = TIER3_CHARGE_CONFIG.cooldown;
+      if (enemy.ambushState) {
+        const as = enemy.ambushState;
+        const chargeBusy =
+          enemy.chargeState?.phase === 'windup' || enemy.chargeState?.phase === 'charging';
+
+        if (as.phase === 'ready') {
+          as.cooldownTimer = Math.max(0, (as.cooldownTimer || 0) - safeDt);
+          if (
+            !chargeBusy &&
+            as.cooldownTimer <= 0 &&
+            enemy.enteredArena &&
+            dist <= FLANKER_AI_CONFIG.ambushTriggerDist &&
+            isBehindPlayer(player, enemy)
+          ) {
+            as.phase = 'windup';
+            as.windupTimer = as.windupDuration ?? FLANKER_AI_CONFIG.ambushWindup;
+            as.dirX = dx / dist;
+            as.dirY = dy / dist;
+            as.hitPlayerThisLunge = false;
+            pauseStandardMovement = true;
+            enemy.facingAngle = Math.atan2(as.dirY, as.dirX);
+          }
+        } else if (as.phase === 'windup') {
+          pauseStandardMovement = true;
+          enemy.facingAngle = Math.atan2(as.dirY, as.dirX);
+          as.windupTimer -= safeDt;
+          if (as.windupTimer <= 0) {
+            as.phase = 'lunging';
+            as.lungeTimer = as.lungeDuration ?? FLANKER_AI_CONFIG.ambushLungeDuration;
+            enemy.isSwinging = true;
+            enemy.swingTimer = 0;
+            enemy.swingProgress = 0;
+            enemyMeleeSwings.push({
+              x: enemy.x,
+              y: enemy.y,
+              angle: enemy.facingAngle,
+              range: Math.round(enemy.radius * 2.1),
+              element: enemy.element ?? null,
+              tierIndex: enemy.tierIndex,
+              isBoss: false,
+              isAmbush: true,
+            });
+          }
+        } else if (as.phase === 'lunging') {
+          pauseStandardMovement = true;
+          enemy.facingAngle = Math.atan2(as.dirY, as.dirX);
+          const lungeSpeed = effectiveSpeed * FLANKER_AI_CONFIG.ambushSpeedMultiplier;
+          enemy.x += as.dirX * lungeSpeed * safeDt;
+          enemy.y += as.dirY * lungeSpeed * safeDt;
+          enemy.walkCycle += safeDt * (8 + lungeSpeed * 0.03);
+
+          const lDist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+          if (!as.hitPlayerThisLunge && lDist <= enemy.radius + player.radius + 8) {
+            const isBackstab = isBehindPlayer(player, enemy);
+            const rawDmg = isBackstab
+              ? Math.round(enemy.damage * FLANKER_AI_CONFIG.ambushDamageMultiplier)
+              : enemy.damage;
+            const dealt = applyEnemyDamage(rawDmg, enemy.element, player.x, player.y, true);
+            if (dealt > 0) {
+              as.hitPlayerThisLunge = true;
+              if (isBackstab) {
+                ambushHits.push({
+                  x: player.x,
+                  y: player.y,
+                  damage: dealt,
+                  isBackstab: true,
+                  enemy,
+                });
+              }
+            }
+          }
+
+          as.lungeTimer -= safeDt;
+          if (as.lungeTimer <= 0) {
+            as.phase = 'ready';
+            as.cooldownTimer = FLANKER_AI_CONFIG.ambushCooldown;
+            enemy.attackCooldownTimer = Math.max(enemy.attackCooldownTimer || 0, 0.45);
+          }
         }
       }
     }
@@ -645,7 +789,71 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
       let vx = 0;
       let vy = 0;
 
-      if (dist > stopDist) {
+      if (enemy.aiRole === 'interceptor' && !enemy.isBoss && enemy.archetype === 'melee') {
+        const leadTime =
+          dist <= stopDist * 1.2
+            ? 0
+            : Math.max(0.18, Math.min(0.55, dist / Math.max(120, effectiveSpeed * 2.2)));
+        const target = clampToPlayableBounds(
+          player.x + (player.vx || 0) * leadTime,
+          player.y + (player.vy || 0) * leadTime
+        );
+        const tdx = target.x - enemy.x;
+        const tdy = target.y - enemy.y;
+        const tdist = Math.hypot(tdx, tdy);
+        if (dist > stopDist) {
+          if (tdist > 2) {
+            vx = (tdx / tdist) * effectiveSpeed;
+            vy = (tdy / tdist) * effectiveSpeed;
+          } else {
+            vx = (dx / dist) * effectiveSpeed;
+            vy = (dy / dist) * effectiveSpeed;
+          }
+        }
+      } else if (
+        enemy.aiRole === 'flanker' &&
+        enemy.ambushState?.phase === 'ready' &&
+        enemy.enteredArena &&
+        !enemy.isBoss &&
+        enemy.archetype === 'melee'
+      ) {
+        const cosToEnemy = getCosToEnemy(player, enemy);
+        if (cosToEnemy > FLANKER_AI_CONFIG.rearConeCosThreshold) {
+          const toEnemyX = enemy.x - player.x;
+          const toEnemyY = enemy.y - player.y;
+          const toEnemyLen = Math.hypot(toEnemyX, toEnemyY) || 1;
+          const rx = toEnemyX / toEnemyLen;
+          const ry = toEnemyY / toEnemyLen;
+          const sign = enemy.orbitSign || 1;
+          const tx = -ry * sign;
+          const ty = rx * sign;
+          const desiredFlankDist = 110;
+          const radialError = toEnemyLen - desiredFlankDist;
+          const radialPull = Math.max(-0.55, Math.min(0.65, radialError / 90));
+          const moveDirX = tx - rx * radialPull;
+          const moveDirY = ty - ry * radialPull;
+          const moveLen = Math.hypot(moveDirX, moveDirY) || 1;
+          vx = (moveDirX / moveLen) * effectiveSpeed;
+          vy = (moveDirY / moveLen) * effectiveSpeed;
+        } else {
+          const facing = player.facingAngle || 0;
+          const rearTarget = clampToPlayableBounds(
+            player.x + Math.cos(facing + Math.PI) * 55,
+            player.y + Math.sin(facing + Math.PI) * 55
+          );
+          const rearDist = Math.hypot(rearTarget.x - enemy.x, rearTarget.y - enemy.y);
+          const useRearPoint = dist > 90 && rearDist > 12;
+          const targetX = useRearPoint ? rearTarget.x : player.x;
+          const targetY = useRearPoint ? rearTarget.y : player.y;
+          const tdx = targetX - enemy.x;
+          const tdy = targetY - enemy.y;
+          const tdist = Math.hypot(tdx, tdy) || 0.001;
+          if (dist > stopDist) {
+            vx = (tdx / tdist) * effectiveSpeed;
+            vy = (tdy / tdist) * effectiveSpeed;
+          }
+        }
+      } else if (dist > stopDist) {
         vx = (dx / dist) * effectiveSpeed;
         vy = (dy / dist) * effectiveSpeed;
       }
@@ -673,15 +881,22 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
     }
 
     if (enemy.enteredArena) {
-      enemy.x = Math.max(PLAYABLE_MIN_X, Math.min(PLAYABLE_MAX_X, enemy.x));
-      enemy.y = Math.max(PLAYABLE_MIN_Y, Math.min(PLAYABLE_MAX_Y, enemy.y));
+      const clampedX = Math.max(PLAYABLE_MIN_X, Math.min(PLAYABLE_MAX_X, enemy.x));
+      const clampedY = Math.max(PLAYABLE_MIN_Y, Math.min(PLAYABLE_MAX_Y, enemy.y));
+      if (enemy.aiRole === 'flanker' && (clampedX !== enemy.x || clampedY !== enemy.y)) {
+        enemy.orbitSign = -(enemy.orbitSign || 1);
+      }
+      enemy.x = clampedX;
+      enemy.y = clampedY;
     }
 
     const canMeleeAttack =
       enemy.archetype !== 'ranged' &&
       (!enemy.isBoss || enemy.bossState?.phase === 'chase') &&
       enemy.chargeState?.phase !== 'windup' &&
-      enemy.chargeState?.phase !== 'charging';
+      enemy.chargeState?.phase !== 'charging' &&
+      enemy.ambushState?.phase !== 'windup' &&
+      enemy.ambushState?.phase !== 'lunging';
 
     const attackDist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
     if (canMeleeAttack && attackDist <= enemy.radius + player.radius + 6 && enemy.attackCooldownTimer <= 0) {
@@ -690,6 +905,16 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
       enemy.isSwinging = true;
       enemy.swingTimer = 0;
       enemy.swingProgress = 0;
+      enemyMeleeSwings.push({
+        x: enemy.x,
+        y: enemy.y,
+        angle: enemy.facingAngle,
+        range: Math.round(enemy.radius * 1.9),
+        element: enemy.element ?? null,
+        tierIndex: enemy.tierIndex,
+        isBoss: Boolean(enemy.isBoss),
+        isAmbush: false,
+      });
     }
   }
 
@@ -773,5 +998,7 @@ export function updateEnemiesAndWaves(waveState, enemies, player, stageConfig, d
     bossRingEvent,
     weaknessHits,
     debuffEvents,
+    ambushHits,
+    enemyMeleeSwings,
   };
 }

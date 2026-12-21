@@ -211,7 +211,7 @@ export function playJingle(key) {
 
 /**
  * Sintetiza e reproduz SFX via Web Audio API.
- * @param {'swing'|'hit'|'dash'|'hurt'|'quake'|'volt'|'frost'|'burn'|'vamp'|'boss_roar'|'ui_click'|'enemy_shot'|'weakness_hit'|'tier3_charge'|'boss_fury'|'ssj_orb_spawn'|'ssj_transform'|'player_death'|'stage_clear_fanfare'} name
+ * @param {'swing'|'hit'|'dash'|'hurt'|'quake'|'volt'|'frost'|'burn'|'vamp'|'boss_roar'|'ui_click'|'enemy_shot'|'enemy_ambush'|'weakness_hit'|'tier3_charge'|'boss_fury'|'ssj_orb_spawn'|'ssj_transform'|'player_death'|'stage_clear_fanfare'} name
  */
 export function playSfx(name) {
   if (!canPlayAudio()) return;
@@ -540,6 +540,65 @@ export function playSfx(name) {
       nGain.connect(ctx.destination);
       noise.start(now);
       noise.stop(now + 0.055);
+      break;
+    }
+
+    case 'enemy_ambush': {
+      // Estocada de emboscada: agudo tenso + harmônico metálico + ruído cortante (~0.18s)
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(920, now);
+      osc.frequency.exponentialRampToValueAtTime(1680, now + 0.06);
+      osc.frequency.exponentialRampToValueAtTime(620, now + 0.17);
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1850, now);
+      bp.Q.setValueAtTime(1.6, now);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+      osc.connect(bp);
+      bp.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.185);
+
+      const metal = ctx.createOscillator();
+      metal.type = 'triangle';
+      metal.frequency.setValueAtTime(1840, now);
+      metal.frequency.exponentialRampToValueAtTime(2460, now + 0.055);
+      metal.frequency.exponentialRampToValueAtTime(1240, now + 0.17);
+
+      const mGain = ctx.createGain();
+      mGain.gain.setValueAtTime(0.001, now);
+      mGain.gain.linearRampToValueAtTime(0.11, now + 0.012);
+      mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.175);
+
+      metal.connect(mGain);
+      mGain.connect(ctx.destination);
+      metal.start(now);
+      metal.stop(now + 0.18);
+
+      const noise = ctx.createBufferSource();
+      noise.buffer = getNoiseBuffer(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2200, now);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.001, now);
+      nGain.gain.linearRampToValueAtTime(0.13, now + 0.01);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+      noise.connect(hp);
+      hp.connect(nGain);
+      nGain.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + 0.12);
       break;
     }
 

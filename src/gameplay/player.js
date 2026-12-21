@@ -151,6 +151,8 @@ export function createPlayer(appearance, stats, candies = [], options = {}) {
   return {
     x: ARENA_WIDTH / 2,
     y: ARENA_HEIGHT / 2,
+    vx: 0,
+    vy: 0,
     radius: PLAYER_BASE.radius,
     facingAngle: 0,
     appearance,
@@ -346,6 +348,8 @@ export function updatePlayer(player, inputState, dt) {
 
   const moveX = Number(inputState?.moveX) || 0;
   const moveY = Number(inputState?.moveY) || 0;
+  const prevX = player.x;
+  const prevY = player.y;
 
   let startedDash = false;
   if (inputState?.dashPressed && !player.isDashing && player.dashCooldownTimer <= 0) {
@@ -387,6 +391,8 @@ export function updatePlayer(player, inputState, dt) {
 
   player.x = Math.max(PLAYABLE_MIN_X, Math.min(PLAYABLE_MAX_X, player.x));
   player.y = Math.max(PLAYABLE_MIN_Y, Math.min(PLAYABLE_MAX_Y, player.y));
+  player.vx = safeDt > 0 ? (player.x - prevX) / safeDt : 0;
+  player.vy = safeDt > 0 ? (player.y - prevY) / safeDt : 0;
 
   if (player.isSwinging) {
     player.swingTimer += safeDt;

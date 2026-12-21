@@ -1,9 +1,10 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, ELEMENT_METADATA, SSJ_ORB_CONFIG } from '../config/contract.js';
 
 const MAX_SLASHES = 24;
+const MAX_ENEMY_SLASHES = 32;
 const MAX_SHOCKWAVES = 24;
 const MAX_VOLT_CHAINS = 40;
-const MAX_PARTICLES = 260;
+const MAX_PARTICLES = 320;
 const MAX_FLOATING_TEXTS = 80;
 
 const CDP_SAFE_HEX_MAP = Object.freeze({
@@ -136,6 +137,7 @@ function buildBoltPoints(fromX, fromY, toX, toY) {
  */
 export function createEffectsManager() {
   const slashes = [];
+  const enemySlashes = [];
   const shockwaves = [];
   const voltChains = [];
   const particles = [];
@@ -227,6 +229,129 @@ export function createEffectsManager() {
     });
   }
 
+  function spawnEnemySlashEffect({
+    x,
+    y,
+    angle = 0,
+    range = 44,
+    element = null,
+    tierIndex = 0,
+    isBoss = false,
+    isAmbush = false,
+  } = {}) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (enemySlashes.length >= MAX_ENEMY_SLASHES) enemySlashes.shift();
+
+    const elemPal = element && EFFECT_ELEMENT_PALETTE[element] ? EFFECT_ELEMENT_PALETTE[element] : null;
+    let color = '#fda4af';
+    let coreColor = '#fff1f2';
+
+    if (isAmbush) {
+      color = '#f43f5e';
+      coreColor = '#ffe4e6';
+    } else if (elemPal) {
+      color = elemPal.orbFill;
+      coreColor = elemPal.coreFill;
+    } else if (isBoss) {
+      color = '#facc15';
+      coreColor = '#fef9c3';
+    } else if (tierIndex >= 2) {
+      color = '#f87171';
+      coreColor = '#fecaca';
+    } else if (tierIndex === 1) {
+      color = '#fbbf24';
+      coreColor = '#fef08a';
+    }
+
+    const clawCount = isBoss || isAmbush || tierIndex >= 2 ? 3 : 2;
+    const arcRad = isBoss ? Math.PI * 0.72 : isAmbush ? Math.PI * 0.56 : Math.PI * 0.52;
+    const duration = isBoss || isAmbush ? 0.22 : 0.18;
+
+    enemySlashes.push({
+      x,
+      y,
+      angle: Number.isFinite(angle) ? angle : 0,
+      range: Math.max(24, Number(range) || 44),
+      arcRad,
+      clawCount,
+      color: sanitizeFillColor(color),
+      coreColor: sanitizeFillColor(coreColor),
+      isAmbush: Boolean(isAmbush),
+      age: 0,
+      duration,
+    });
+  }
+
+  function spawnEnemyDeathBurst({
+    x,
+    y,
+    element = null,
+    tierIndex = 0,
+    isBoss = false,
+  } = {}) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+    const inkCount = isBoss ? 14 : tierIndex >= 2 ? 9 : 6;
+    for (let i = 0; i < inkCount; i += 1) {
+      if (particles.length >= MAX_PARTICLES) particles.shift();
+      const angle = (Math.PI * 2 * i) / inkCount + (Math.random() - 0.5) * 0.5;
+      const speed = (isBoss ? 120 : 80) + Math.random() * 145;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        radius: (isBoss ? 4.4 : 3.2) + Math.random() * 2.4,
+        color: i % 2 === 0 ? '#070508' : '#1c1320',
+        age: 0,
+        duration: 0.28 + Math.random() * 0.16,
+      });
+    }
+
+    const elemPal = element && EFFECT_ELEMENT_PALETTE[element] ? EFFECT_ELEMENT_PALETTE[element] : null;
+    let primaryColor = '#fda4af';
+    let secondaryColor = '#f4ead5';
+    if (elemPal) {
+      primaryColor = elemPal.orbFill;
+      secondaryColor = elemPal.spark;
+    } else if (isBoss) {
+      primaryColor = '#facc15';
+      secondaryColor = '#e879f9';
+    } else if (tierIndex >= 2) {
+      primaryColor = '#f87171';
+      secondaryColor = '#fde047';
+    } else if (tierIndex === 1) {
+      primaryColor = '#fbbf24';
+      secondaryColor = '#fef08a';
+    }
+
+    const accentCount = isBoss ? 16 : tierIndex >= 2 ? 10 : 7;
+    for (let i = 0; i < accentCount; i += 1) {
+      if (particles.length >= MAX_PARTICLES) particles.shift();
+      const angle = (Math.PI * 2 * i) / accentCount + (Math.random() - 0.5) * 0.65;
+      const speed = (isBoss ? 140 : 95) + Math.random() * 165;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        radius: 2.2 + Math.random() * 2.8,
+        color: sanitizeFillColor(i % 2 === 0 ? primaryColor : secondaryColor),
+        age: 0,
+        duration: 0.24 + Math.random() * 0.18,
+      });
+    }
+
+    if (isBoss || tierIndex >= 2) {
+      addShockwave({
+        x,
+        y,
+        maxRadius: isBoss ? 120 : 62,
+        color: sanitizeFillColor(primaryColor),
+      });
+    }
+  }
+
   function advanceList(list, dt, onStep) {
     let writeIdx = 0;
     for (let i = 0; i < list.length; i += 1) {
@@ -244,6 +369,7 @@ export function createEffectsManager() {
   function update(dt) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     advanceList(slashes, dt);
+    advanceList(enemySlashes, dt);
     advanceList(shockwaves, dt);
     advanceList(voltChains, dt);
     advanceList(particles, dt, (p, stepDt) => {
@@ -335,6 +461,56 @@ export function createEffectsManager() {
       ctx.beginPath();
       ctx.arc(0, 0, outerR * 0.97, start + s.arcRad * 0.08, end - s.arcRad * 0.08);
       ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  function renderEnemySlashes(ctx) {
+    for (const es of enemySlashes) {
+      const t = clamp01(es.age / es.duration);
+      const alpha = 1 - t * t;
+      const baseStart = es.angle - es.arcRad * 0.5;
+      const baseEnd = es.angle + es.arcRad * 0.5;
+      const sweepScale = 0.88 + 0.16 * Math.sin(t * Math.PI);
+
+      ctx.save();
+      ctx.translate(es.x, es.y);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      const count = es.clawCount || 2;
+      for (let i = 0; i < count; i += 1) {
+        const offsetFactor = count === 3 ? (i - 1) * 0.14 : (i - 0.5) * 0.16;
+        const r = es.range * (0.86 + offsetFactor) * sweepScale;
+        const shift = offsetFactor * 0.28;
+        const start = baseStart + shift;
+        const end = baseEnd + shift;
+
+        // Contorno de tinta dark-cute
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.strokeStyle = '#070508';
+        ctx.lineWidth = Math.max(3, (es.isAmbush ? 8.5 : 7.0) * (1 - t * 0.5));
+        ctx.beginPath();
+        ctx.arc(0, 0, r, start, end);
+        ctx.stroke();
+
+        // Risco colorido do golpe/garra
+        ctx.globalAlpha = alpha * 0.94;
+        ctx.strokeStyle = es.color;
+        ctx.lineWidth = Math.max(2, (es.isAmbush ? 5.2 : 4.2) * (1 - t * 0.55));
+        ctx.beginPath();
+        ctx.arc(0, 0, r, start, end);
+        ctx.stroke();
+
+        // Fio interno afiado
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = es.coreColor;
+        ctx.lineWidth = Math.max(1, 1.9 * (1 - t * 0.7));
+        ctx.beginPath();
+        ctx.arc(0, 0, r, start + es.arcRad * 0.10, end - es.arcRad * 0.10);
+        ctx.stroke();
+      }
 
       ctx.restore();
     }
@@ -863,6 +1039,7 @@ export function createEffectsManager() {
     if (!ctx) return;
     renderShockwaves(ctx);
     renderSlashes(ctx);
+    renderEnemySlashes(ctx);
     renderVoltChains(ctx);
     renderParticles(ctx);
     renderFloatingTexts(ctx);
@@ -870,6 +1047,7 @@ export function createEffectsManager() {
 
   function clear() {
     slashes.length = 0;
+    enemySlashes.length = 0;
     shockwaves.length = 0;
     voltChains.length = 0;
     particles.length = 0;
@@ -882,6 +1060,8 @@ export function createEffectsManager() {
     addVoltChain,
     addHitParticles,
     addFloatingText,
+    spawnEnemySlashEffect,
+    spawnEnemyDeathBurst,
     update,
     render,
     renderPuddles,

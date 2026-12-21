@@ -381,6 +381,44 @@ export function drawArena(ctx, stageConfig, timeSec = 0) {
   }
   ctx.fillStyle = 'rgba(7, 5, 8, 0.52)';
   ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+
+  // Suavização periférica das bordas extremas (0..ARENA_PADDING) para theme.outerBg
+  const outerRgb = hexToRgb(outerBg);
+  const outerSolid = `rgba(${outerRgb.r}, ${outerRgb.g}, ${outerRgb.b}, 1)`;
+  const outerMid = `rgba(${outerRgb.r}, ${outerRgb.g}, ${outerRgb.b}, 0.68)`;
+  const outerClear = `rgba(${outerRgb.r}, ${outerRgb.g}, ${outerRgb.b}, 0)`;
+  const fadeX = ARENA_PADDING;
+  const fadeTop = arenaTop;
+  const fadeBottom = ARENA_PADDING;
+
+  const leftGrad = ctx.createLinearGradient(0, 0, fadeX, 0);
+  leftGrad.addColorStop(0, outerSolid);
+  leftGrad.addColorStop(0.42, outerMid);
+  leftGrad.addColorStop(1, outerClear);
+  ctx.fillStyle = leftGrad;
+  ctx.fillRect(0, 0, fadeX, ARENA_HEIGHT);
+
+  const rightGrad = ctx.createLinearGradient(ARENA_WIDTH, 0, ARENA_WIDTH - fadeX, 0);
+  rightGrad.addColorStop(0, outerSolid);
+  rightGrad.addColorStop(0.42, outerMid);
+  rightGrad.addColorStop(1, outerClear);
+  ctx.fillStyle = rightGrad;
+  ctx.fillRect(ARENA_WIDTH - fadeX, 0, fadeX, ARENA_HEIGHT);
+
+  const topGrad = ctx.createLinearGradient(0, 0, 0, fadeTop);
+  topGrad.addColorStop(0, outerSolid);
+  topGrad.addColorStop(0.42, outerMid);
+  topGrad.addColorStop(1, outerClear);
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(0, 0, ARENA_WIDTH, fadeTop);
+
+  const bottomGrad = ctx.createLinearGradient(0, ARENA_HEIGHT, 0, ARENA_HEIGHT - fadeBottom);
+  bottomGrad.addColorStop(0, outerSolid);
+  bottomGrad.addColorStop(0.42, outerMid);
+  bottomGrad.addColorStop(1, outerClear);
+  ctx.fillStyle = bottomGrad;
+  ctx.fillRect(0, ARENA_HEIGHT - fadeBottom, ARENA_WIDTH, fadeBottom);
+
   ctx.restore();
 
   // Camada 2: Chão jogável procedural cacheado em offscreen canvas (1280x720)
@@ -445,5 +483,36 @@ export function drawArenaAtmosphere(ctx, stageConfig, timeSec = 0) {
   focusGrad.addColorStop(1, 'rgba(244, 234, 213, 0)');
   ctx.fillStyle = focusGrad;
   ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+
+  // Feather fino na borda extrema (0..10px) para garantir emenda invisível com #canvas-stage / body
+  const outerRgb = hexToRgb(theme.outerBg || '#0b0912');
+  const edgeSolid = `rgba(${outerRgb.r}, ${outerRgb.g}, ${outerRgb.b}, 1)`;
+  const edgeClear = `rgba(${outerRgb.r}, ${outerRgb.g}, ${outerRgb.b}, 0)`;
+  const feather = 10;
+
+  const edgeL = ctx.createLinearGradient(0, 0, feather, 0);
+  edgeL.addColorStop(0, edgeSolid);
+  edgeL.addColorStop(1, edgeClear);
+  ctx.fillStyle = edgeL;
+  ctx.fillRect(0, 0, feather, ARENA_HEIGHT);
+
+  const edgeR = ctx.createLinearGradient(ARENA_WIDTH, 0, ARENA_WIDTH - feather, 0);
+  edgeR.addColorStop(0, edgeSolid);
+  edgeR.addColorStop(1, edgeClear);
+  ctx.fillStyle = edgeR;
+  ctx.fillRect(ARENA_WIDTH - feather, 0, feather, ARENA_HEIGHT);
+
+  const edgeT = ctx.createLinearGradient(0, 0, 0, feather);
+  edgeT.addColorStop(0, edgeSolid);
+  edgeT.addColorStop(1, edgeClear);
+  ctx.fillStyle = edgeT;
+  ctx.fillRect(0, 0, ARENA_WIDTH, feather);
+
+  const edgeB = ctx.createLinearGradient(0, ARENA_HEIGHT, 0, ARENA_HEIGHT - feather);
+  edgeB.addColorStop(0, edgeSolid);
+  edgeB.addColorStop(1, edgeClear);
+  ctx.fillStyle = edgeB;
+  ctx.fillRect(0, ARENA_HEIGHT - feather, ARENA_WIDTH, feather);
+
   ctx.restore();
 }

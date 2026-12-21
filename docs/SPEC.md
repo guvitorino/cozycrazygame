@@ -212,13 +212,14 @@ Cada status vai de **1 a 10**.
   | `3` | `ssj3` | Super Saiyajin 3 | `+44%` | `+22%` | `+28%` | `+26%` | Ouro Intenso (`#fbbf24`) |
   | `4` | `ssj4` | Super Saiyajin 4 | `+62%` | `+28%` | `+36%` | `+34%` | Carmesim/Magenta (`#f43f5e`) |
   | `5` | `ssj_god` | Super Saiyajin Deus | `+80%` | `+35%` | `+45%` | `+42%` | Azul-Ciano Divino (`#38bdf8`) |
-- **Identidade Visual no Monstro (`monsterRenderer.js` + `effectsRenderer.js`):**
-  - **SSJ 1:** cabelo espetado dourado desenhado sobre a cabeça + aura dourada brilhante pulsante.
+- **Identidade Visual no Monstro (`monsterRenderer.js` + `effectsRenderer.js` — Atualização v5):**
+  - **Aura de Ki multicamadas (SSJ 1 ao Deus):** composta por 4 camadas sincronizadas que escalam em intensidade conforme `ssjLevel`: (1) anel de pressão/impacto pulsante no chão sob os pés; (2) núcleo de brilho radial vibrante; (3) chamas de ki curvas e orgânicas (curvas Bézier ascendentes fluidas, substituindo triângulos rígidos); e (4) partículas/faíscas de ki subindo continuamente.
+  - **SSJ 1:** cabelo espetado dourado desenhado sobre a cabeça + aura dourada multicamadas pulsante.
   - **SSJ 2:** cabelo dourado mais longo/afiado + aura dourada intensa + raios elétricos azuis/amarelos estalando ao redor.
-  - **SSJ 3:** cabelão dourado longo esvoaçante caindo atrás do corpo + aura dourada massiva (**SEM auréola/halo**).
-  - **SSJ 4:** cabelo preto espetado longo + detalhes de pelagem avermelhada/cauda balançando + aura flamejante vermelho-magenta.
-  - **SSJ Deus:** cabelo espetado azul-ciano + aura divina azul-ciano brilhante + pedrinhas/partículas levitando ao redor.
-  - **Feedback de transformação e combate:** onda de choque expansiva + partículas + texto flutuante sem emoji com o nome da forma + SFX sintetizado de power-up + cor do arco de golpe físico combinando com a forma ativa + badge da forma atual na HUD.
+  - **SSJ 3:** **cabelo dedicado sem aparência de coroa** (remove as pontas simétricas verticais no topo; usa franja pesada inclinada para trás + 1 mecha caída na testa + cabelão dourado volumoso em múltiplas camadas de mechas pontiagudas esvoaçando para trás/baixo) + aura dourada massiva (**SEM auréola/halo**).
+  - **SSJ 4:** cabelo preto espetado longo + detalhes de pelagem avermelhada/cauda balançando + aura flamejante vermelho-magenta com brasas ascendentes.
+  - **SSJ Deus:** cabelo espetado azul-ciano + aura divina azul-ciano brilhante + partículas divinas ascendentes + pedrinhas levitando ao redor.
+  - **Feedback de transformação e combate:** onda de choque expansiva + partículas + texto flutuante sem emoji com o nome da forma + SFX sintetizado de power-up + cor do arco de golpe físico combinando com a forma ativa + ícone de buff SSJ estilo Elden Ring na HUD.
 
 ### 4.6. Transições de 3 Segundos (Atualização v3 — Morte e Fim de Fase)
 - **Duração fixa:** `TRANSITION_DURATION = 3.0` segundos antes de exibir o overlay de `GAME_OVER` ou `STAGE_REWARD`, eliminando cortes secos.
@@ -262,20 +263,51 @@ Cada status vai de **1 a 10**.
 - **Persistência:** o multiplicador persiste entre todas as fases da run atual e reseta para `0` (`1.00×`) em caso de morte, abandono ou nova run.
 - **Feedback no Santuário (`upgradeUI.js`):** quando `ssjTransformCount > 0`, exibir um selo/faixa informativa no cabeçalho do Santuário indicando o acréscimo ativo (ex.: `Aura SSJ ativa: upgrades +21% (2×)`), garantindo clareza para o jogador. *Zero ligação com `stats.luck`.*
 
-### 4.9. Redesign Completo de Interface Dark-Cute v4 (Estilo *Cult of the Lamb*)
-- **Objetivo:** eliminar completamente a estética "painel web/SaaS/IA" (caixas retangulares genéricas, borda fina 1px, chips/pílulas de dashboard e emojis) em **toda a interface** — HUD in-game, Criador de Monstro, Santuário de Upgrades e Modais (Narrativa, Recompensa, Pausa e Fim de Run).
+### 4.9. Redesign Completo de Interface Dark-Cute v4 → v5 (Tela Cheia Sem Iframe + HUD Minimalista Estilo Elden Ring)
+- **Objetivo:** eliminar completamente a estética "painel web/SaaS/IA" e a sensação de "iframe/caixa recortada com scrollbar", oferecendo uma experiência **100% tela cheia (`100vw × 100vh`)** com HUD minimalista de alto impacto visual inspirada em *Cult of the Lamb* + ícones de status estilo *Elden Ring*.
+- **Viewport Tela Cheia e Zero Scrollbar (v5):**
+  - `#app` e `#canvas-stage` ocupam **`100vw × 100vh` (`100dvh`)** sem padding externo, sem borda de caixa, sem `border-radius` e sem `box-shadow` externo.
+  - O fundo periférico do bioma preenche toda a janela continuamente enquanto o espaço lógico `1280×720` escala responsivamente para ocupar o máximo da tela mantendo proporção e sem cortar nada (com conversão exata de coordenadas do mouse em `src/engine/input.js`).
+  - Todos os overlays de tela (`#screen-title-creator`, `#screen-upgrade-shop`, `#screen-narrative`, `#screen-stage-reward`, `#screen-pause`, `#screen-end`) têm layout compacto/fluido garantindo **zero scrollbar vertical/horizontal** e **zero corte de botões** (ex.: botão `Iniciar Rebelião` sempre 100% visível mesmo em `1280×720` ou `1366×768`).
 - **Diretrizes visuais unificadas (`styles.css` + `index.html` + `src/ui/*`):**
-  - **Molduras de recorte/tinta:** superfícies com contorno de tinta marcado (`2.5px–3px solid #070508`), borda interna osso/dourado (`#e8dcc4` / `#f59e0b`) e sombra sólida deslocada (`0 4px 0 #070508`, sem `backdrop-filter` glassmórfico).
-  - **Faixas recortadas (notched ribbons):** títulos de seção, banner de fase, barra do Chefe e botões ativos utilizam formato de faixa/estandarte com pontas recortadas (CSS `clip-path` ou pseudo-elementos limpos), remetendo diretamente à identidade dark-cute de *Cult of the Lamb*.
-  - **Paleta de alto contraste:** Obsidiana (`#110b13`), Tinta (`#070508`), Pergaminho/Osso (`#f4ead5` / `#e8dcc4`), Carmesim Ritual (`#dc2626`), Ouro (`#f59e0b`) e Turquesa de Acento (`#2dd4bf` para barras/sliders secundários e destaques).
-  - **Zero emojis:** nenhum emoji Unicode (`🔮`, `⚡`, `🔥`, `👑`, `💪`, `💚`, `🍀`, `❄️`, `☠️`) em HTML, JS de UI ou textos flutuantes/prompts do Canvas. Todos os símbolos usam a biblioteca SVG consistente em `src/ui/icons.js` (e traços geométricos simples no Canvas).
-- **Hierarquia da HUD in-game (`hudUI.js`):**
-  1. **Topo esquerdo (Combate Primário):** medalhão de retrato com contorno grosso de tinta + barra de HP robusta (com trail de dano e pulso crítico) + contador de Energia Maligna integrado na base da placa + badges compactos de Fraqueza Elemental, Forma SSJ e debuffs ativos.
-  2. **Topo direito (Ritmo da Arena):** faixa recortada com `Fase N/10` + contador de inimigos restantes + trilha de progresso da onda. Botões utilitários (`Som`, `Pausar`) em formato de selo compacto no canto superior direito.
-  3. **Centro superior (Fase 10):** estandarte largo do **Rei Monstro** com ícone de coroa SVG e modo Fúria pulsante.
-  4. **Inferior esquerdo (Mobilidade & Atributos):** medidor compacto de Dash + linha discreta de atributos (`VEL`, `FOR`, `REG`, `SOR`) em placas de tinta (sem visual de tag/chip web).
-  5. **Inferior direito (Inventário de Balas):** bandeja compacta de slots quadrados/chanfrados com contorno de tinta para as balas obtidas (`N/10`) e tooltip dark-cute no hover/foco.
-  6. **Legenda de controles:** **removida da HUD in-game** (zero ruído de controles sobre a arena). Mantida exclusivamente no **Criador de Monstro** e no **Modal de Pausa**.
+  - **Molduras de recorte/tinta (modais e selos):** superfícies de modais/botões com contorno de tinta marcado (`2.5px–3px solid #070508`), borda interna osso/dourado (`#e8dcc4` / `#f59e0b`) e sombra sólida deslocada (`0 4px 0 #070508`, sem `backdrop-filter` glassmórfico).
+  - **Faixas recortadas (notched ribbons):** títulos de seção, banner de fase, barra do Chefe e botões ativos utilizam formato de faixa/estandarte com pontas recortadas.
+  - **Paleta de alto contraste:** Obsidiana (`#110b13`), Tinta (`#070508`), Pergaminho/Osso (`#f4ead5` / `#e8dcc4`), Carmesim Ritual (`#dc2626`), Ouro (`#f59e0b`) e Turquesa de Acento (`#2dd4bf`).
+  - **Zero emojis:** nenhum emoji Unicode em HTML, JS de UI ou textos flutuantes/prompts do Canvas. Todos os símbolos usam a biblioteca SVG em `src/ui/icons.js`.
+- **Hierarquia da HUD in-game v5 (`hudUI.js`):**
+  1. **Topo esquerdo (Vitals + Dash + Status Elden Ring + Balas — SEM caixa de fundo):**
+     - **Sem painel/fundo retangular** envolvendo o bloco: apenas o medalhão do retrato do monstro (contorno de tinta) ao lado das barras flutuantes limpas.
+     - **Barra de Vida** (robusta, contorno de tinta, trail de dano e pulso crítico) e **Barra de Dash logo abaixo da Barra de Vida** (compacta, com flash ao recarregar).
+     - **Linha 1 abaixo do Dash (Ícones quadrados estilo Elden Ring):**
+       - **Fraqueza Elemental fixa:** ícone quadrado do elemento com **setinha preta para baixo** (sinalizando vulnerabilidade) + tooltip no hover.
+       - **Debuffs ativos (`fire`, `ice`, `poison`, `lightning`):** ícones quadrados do elemento com **setinha preta para baixo** + indicador sutil de duração/timer.
+       - **Forma Super Saiyajin ativa (`ssjLevel >= 1`):** ícone quadrado com cor da forma e **setinha para cima** (buff).
+     - **Linha 2 abaixo da Linha 1 (Balas Ativas):**
+       - Ícones compactos representativos das balas coletadas na run (`1..10`) integrados ao bloco do topo esquerdo, com tooltip dark-cute no hover/foco (posicionado de modo a nunca cortar nas bordas da tela).
+  2. **Canto inferior direito (Energia Maligna estilo Runas/Almas de Elden Ring):**
+     - Contador limpo e isolado de Energia Maligna (ícone SVG do orbe + valor numérico nítido com sombra de tinta, sem caixa pesada no topo esquerdo).
+  3. **Topo direito (Ritmo da Arena + Utilidades sem sobreposição):**
+     - Faixa recortada limpa com `Fase N/10 — Nome` + contador de inimigos restantes + trilha de progresso da onda, alinhada em container flexível à esquerda dos botões utilitários (`Som`, `Pausar`) para garantir **zero sobreposição**.
+  4. **Centro superior (Fase 10):** estandarte largo do **Rei Monstro** com ícone de coroa SVG e modo Fúria pulsante.
+  5. **Status removidos da HUD in-game:** `#hud-stats-mini` (`VEL`, `FOR`, `REG`, `SOR`) é **removido da tela de combate**. Os 4 atributos só são exibidos no **Santuário de Energia Maligna** (`UPGRADE_SHOP`) e no resumo de fim de run.
+  6. **Legenda de controles:** mantida exclusivamente no **Criador de Monstro** e no **Modal de Pausa** (zero ruído durante o combate).
+  7. **Fade por proximidade:** preservado para os novos blocos da HUD (`.hud-vitals`, `.hud-stage-box`, `.hud-boss-wrap`, `.hud-energy-corner`).
+
+### 4.10. IA Tática de Flanqueamento, Golpe Surpresa pelas Costas e Efeitos Visuais dos Inimigos (v5)
+- **Isolamento de `stats.luck`:** nenhum cálculo de IA, flanqueamento, emboscada ou VFX depende de `stats.luck`.
+- **IA Tática em 2 Camadas para Inimigos Melee (a partir da Fase 2 — `stageIndex >= 1`):**
+  - **Interceptadores Preditivos (`aiRole = 'interceptor'`):** parcela dos inimigos melee (`~25%–35%` conforme a fase) calcula um ponto de interceptação à frente do vetor de velocidade do jogador (`leadTime ~0.35s–0.55s`), fechando o ângulo de quem tenta apenas correr em círculos pela arena.
+  - **Flanqueadores / Emboscadores (`aiRole = 'flanker'`):** parcela dos inimigos melee (`FLANKER_AI_CONFIG`, `20%` na Fase 2 escalando até `35%` na Fase 10) busca ativamente o **ponto cego atrás das costas do jogador** (`backAngle = player.facingAngle + Math.PI`), contornando o cone frontal de ataque em arco lateral (`orbitSign`) em vez de caminhar em linha reta para a frente do jogador.
+  - **Golpe Surpresa pelas Costas (`ambushState`):**
+    - Quando o Flanqueador está no hemisfério traseiro do jogador (fora do cone frontal de visão/mira, dentro de `~145px`) e fora de cooldown (`3.8s`), entra em **`windup` curto e legível (`0.35s`)** exibindo brilho afiado nos olhos + marcador direcional curto no chão, e executa uma **estocada rápida (`lunge`, `2.6×` velocidade por `0.20s`)** em direção às costas do jogador.
+    - **Dano de Emboscada:** se a estocada acertar o jogador pelas costas (ponto de impacto atrás da direção `player.facingAngle`), aplica **`+25%` de dano** (`AMBUSH_DAMAGE_MULTIPLIER = 1.25`), dispara texto flutuante **`EMBOSCADA!`** e toca SFX sintetizado próprio (`enemy_ambush`). Virar a mira a tempo ou usar dash neutraliza a emboscada.
+- **Pacote de Efeitos Visuais (Juice & Clareza) dos Inimigos (`monsterRenderer.js` + `effectsRenderer.js`):**
+  - **Animação de surgimento (`spawnAnimTimer`, `0.35s`):** fenda/poeira sombria no chão + escala elástica ao entrar na arena.
+  - **Arcos de garra/golpe inimigos:** ataques melee e estocadas de emboscada desenham um arco de corte/garra curto na cor do tier ou elemento, tornando o alcance e o momento do golpe imediatamente legíveis.
+  - **Auras elementais animadas:** partículas próprias e leves em movimento ao redor de inimigos elementais (brasas no fogo, cristais giratórios no gelo, faíscas elétricas no raio, bolhas tóxicas no veneno).
+  - **Squash-and-stretch + recoil no impacto:** breve deformação elástica (`hitRecoilTimer`) combinada ao flash de impacto ao receber golpes do jogador.
+  - **Sinalização de Emboscada:** brilho intenso nos olhos do Flanqueador durante o `windup` + rastro curto sombrio/carmesim durante o `lunge`.
+  - **Explosão de morte estilizada:** burst de tinta escura + partículas temáticas conforme o elemento e tier do inimigo derrotado.
 
 ---
 
@@ -369,4 +401,4 @@ Cada objeto em `STAGES` (`src/config/stages.js`) mantém os campos existentes (`
   - Nova bala / fase concluída: `8-Bit jingles/jingles_NES00.ogg`
   - Upgrade comprado: `Hit jingles/jingles_HIT00.ogg`
   - Derrota: `8-Bit jingles/jingles_NES01.ogg`
-- **SFX Web Audio API (sintetizados):** golpe físico (whoosh), acerto (thump), dash (zip), dano sofrido, onda sísmica, raio estático, tiro inimigo, impacto de fraqueza, investida Tier 3, fúria do chefe, surgimento do orbe SSJ (`ssj_orb_spawn`), transformação Super Saiyajin (`ssj_transform`), animação de morte (`player_death`) e fanfarra de fase concluída (`stage_clear_fanfare`).
+- **SFX Web Audio API (sintetizados):** golpe físico (whoosh), acerto (thump), dash (zip), dano sofrido, onda sísmica, raio estático, tiro inimigo, impacto de fraqueza, investida Tier 3, fúria do chefe, surgimento do orbe SSJ (`ssj_orb_spawn`), transformação Super Saiyajin (`ssj_transform`), animação de morte (`player_death`), fanfarra de fase concluída (`stage_clear_fanfare`) e golpe surpresa pelas costas (`enemy_ambush`).

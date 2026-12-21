@@ -33,13 +33,13 @@
       <!-- HUD In-Game (visível apenas em PLAYING) -->
       <div id="hud-overlay" class="hidden" aria-live="polite">
         <div class="hud-top-row">
-          <div class="hud-panel hud-vitals">
+          <div class="hud-vitals">
             <div class="hud-vitals-header">
               <div class="hud-portrait-frame" aria-hidden="true">
                 <canvas id="hud-portrait-canvas" width="64" height="64"></canvas>
               </div>
               <div class="hud-vitals-bars">
-                <div class="hud-bar-group">
+                <div class="hud-bar-group hp-group">
                   <div class="hud-bar-header">
                     <span class="hud-label">
                       <svg class="ui-icon icon-hp" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.5-4.7-9.2-9.2C1.6 8 3.7 4.5 7.3 4.5c2 0 3.7 1.1 4.7 2.7 1-1.6 2.7-2.7 4.7-2.7 3.6 0 5.7 3.5 4.5 6.8-1.7 4.5-9.2 9.2-9.2 9.2z" fill="currentColor" opacity="0.35"/><path d="M12 20.5s-7.5-4.7-9.2-9.2C1.6 8 3.7 4.5 7.3 4.5c2 0 3.7 1.1 4.7 2.7 1-1.6 2.7-2.7 4.7-2.7 3.6 0 5.7 3.5 4.5 6.8-1.7 4.5-9.2 9.2-9.2 9.2z"/></svg>
@@ -52,33 +52,43 @@
                     <div id="hud-hp-fill" class="progress-fill hp-fill" style="width: 100%;"></div>
                   </div>
                 </div>
-                <div class="hud-energy-pill" title="Energia Maligna acumulada para o Santuário">
-                  <span class="energy-orb">
-                    <svg class="ui-icon icon-orb" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="currentColor" opacity="0.25"/><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5l2.2 3.8 3.8 1.7-3.8 1.7L12 17.5l-2.2-3.8L6 12l3.8-1.7L12 6.5z" fill="currentColor"/></svg>
-                  </span>
-                  <span class="energy-label">Energia Maligna</span>
-                  <strong id="hud-energy-value">0</strong>
+                <div class="hud-bar-group dash-group">
+                  <div class="hud-bar-header">
+                    <span class="hud-label">
+                      <svg class="ui-icon icon-dash" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9a3 3 0 1 0-2.5-4.6"/><path d="M3 13h14a3 3 0 1 1-2.5 4.6"/><path d="M3 18h6"/></svg>
+                      Dash
+                    </span>
+                    <span id="hud-dash-text" class="hud-value">Pronto</span>
+                  </div>
+                  <div class="progress-track dash-track">
+                    <div id="hud-dash-fill" class="progress-fill dash-fill" style="width: 100%;"></div>
+                  </div>
                 </div>
               </div>
             </div>
-            <div class="hud-status-badges">
-              <div id="hud-weakness-badge" class="hud-weakness-badge hidden"></div>
-              <div id="hud-ssj-badge" class="hud-ssj-badge hidden"></div>
+            <div class="hud-status-row">
+              <div id="hud-weakness-badge" class="hud-er-icon hud-weakness-badge hidden"></div>
+              <div id="hud-debuffs-list" class="hud-debuffs-list"></div>
+              <div id="hud-ssj-badge" class="hud-er-icon hud-ssj-badge hidden"></div>
             </div>
-            <div id="hud-debuffs-list" class="hud-debuffs-list"></div>
+            <div class="hud-candies-row">
+              <div id="hud-candies-list" class="hud-candies-list"></div>
+            </div>
           </div>
 
-          <div class="hud-panel hud-stage-box">
-            <div class="hud-stage-ribbon">
-              <div id="hud-stage-label" class="hud-stage-title">Fase 1/10 — Clareira dos Esporos</div>
-            </div>
-            <div class="hud-enemies-line">
-              <svg class="ui-icon icon-skull" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7c0 2.6 1.4 4.8 3.5 6v2.5A1.5 1.5 0 0 0 10 20h4a1.5 1.5 0 0 0 1.5-1.5V16c2.1-1.2 3.5-3.4 3.5-6a7 7 0 0 0-7-7z" fill="currentColor" opacity="0.22"/><path d="M12 3a7 7 0 0 0-7 7c0 2.6 1.4 4.8 3.5 6v2.5A1.5 1.5 0 0 0 10 20h4a1.5 1.5 0 0 0 1.5-1.5V16c2.1-1.2 3.5-3.4 3.5-6a7 7 0 0 0-7-7z"/><circle cx="9.2" cy="11" r="1.4" fill="currentColor"/><circle cx="14.8" cy="11" r="1.4" fill="currentColor"/></svg>
-              <span>Inimigos restantes:</span>
-              <strong id="hud-enemies-remaining">25</strong>
-            </div>
-            <div class="stage-progress-track" aria-hidden="true">
-              <div id="hud-stage-progress-fill" class="stage-progress-fill" style="width: 0%;"></div>
+          <div class="hud-top-right-cluster">
+            <div class="hud-panel hud-stage-box">
+              <div class="hud-stage-ribbon">
+                <div id="hud-stage-label" class="hud-stage-title">Fase 1/10 — Clareira dos Esporos</div>
+              </div>
+              <div class="hud-enemies-line">
+                <svg class="ui-icon icon-skull" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a7 7 0 0 0-7 7c0 2.6 1.4 4.8 3.5 6v2.5A1.5 1.5 0 0 0 10 20h4a1.5 1.5 0 0 0 1.5-1.5V16c2.1-1.2 3.5-3.4 3.5-6a7 7 0 0 0-7-7z" fill="currentColor" opacity="0.22"/><path d="M12 3a7 7 0 0 0-7 7c0 2.6 1.4 4.8 3.5 6v2.5A1.5 1.5 0 0 0 10 20h4a1.5 1.5 0 0 0 1.5-1.5V16c2.1-1.2 3.5-3.4 3.5-6a7 7 0 0 0-7-7z"/><circle cx="9.2" cy="11" r="1.4" fill="currentColor"/><circle cx="14.8" cy="11" r="1.4" fill="currentColor"/></svg>
+                <span>Inimigos restantes:</span>
+                <strong id="hud-enemies-remaining">25</strong>
+              </div>
+              <div class="stage-progress-track" aria-hidden="true">
+                <div id="hud-stage-progress-fill" class="stage-progress-fill" style="width: 0%;"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -98,31 +108,11 @@
         </div>
 
         <div class="hud-bottom-row">
-          <div class="hud-panel hud-dash-stats">
-            <div class="hud-dash-group">
-              <div class="hud-bar-header">
-                <span class="hud-label">
-                  <svg class="ui-icon icon-dash" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9a3 3 0 1 0-2.5-4.6"/><path d="M3 13h14a3 3 0 1 1-2.5 4.6"/><path d="M3 18h6"/></svg>
-                  Dash
-                </span>
-                <span id="hud-dash-text" class="hud-value">Pronto</span>
-              </div>
-              <div class="progress-track dash-track">
-                <div id="hud-dash-fill" class="progress-fill dash-fill" style="width: 100%;"></div>
-              </div>
-            </div>
-            <div id="hud-stats-mini" class="hud-stats-mini"></div>
-          </div>
-
-          <div class="hud-panel hud-candies-box">
-            <div class="hud-candies-header">
-              <span class="hud-candies-title">
-                <svg class="ui-icon icon-candy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="6" ry="5" fill="currentColor" opacity="0.28"/><ellipse cx="12" cy="12" rx="6" ry="5"/><path d="M6 12L2.5 8.5v7L6 12z"/><path d="M18 12l3.5-3.5v7L18 12z"/></svg>
-                Balas Ativas
-              </span>
-              <span id="hud-candies-count" class="hud-candies-count">0/10</span>
-            </div>
-            <div id="hud-candies-list" class="hud-candies-list"></div>
+          <div class="hud-energy-corner" title="Energia Maligna acumulada para o Santuário" aria-label="Energia Maligna">
+            <span class="hud-energy-orb" aria-hidden="true">
+              <svg class="ui-icon icon-orb" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="currentColor" opacity="0.28"/><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5l2.2 3.8 3.8 1.7-3.8 1.7L12 17.5l-2.2-3.8L6 12l3.8-1.7L12 6.5z" fill="currentColor"/></svg>
+            </span>
+            <strong id="hud-energy-value">0</strong>
           </div>
         </div>
       </div>

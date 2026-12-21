@@ -24,9 +24,24 @@ export function createInputController(canvas) {
   }
 
   function updateMouseCoords(clientX, clientY) {
-    if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return;
+    if (
+      !canvas ||
+      typeof canvas.getBoundingClientRect !== 'function' ||
+      !Number.isFinite(clientX) ||
+      !Number.isFinite(clientY)
+    ) {
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    if (
+      !rect ||
+      !Number.isFinite(rect.width) ||
+      !Number.isFinite(rect.height) ||
+      rect.width <= 0 ||
+      rect.height <= 0
+    ) {
+      return;
+    }
 
     const normX = (clientX - rect.left) / rect.width;
     const normY = (clientY - rect.top) / rect.height;

@@ -22,6 +22,8 @@ const SVG_PATHS = Object.freeze({
   chevronLeft: '<path d="M15 6l-6 6 6 6"/>',
   chevronRight: '<path d="M9 6l6 6-6 6"/>',
   arrowUp: '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>',
+  erArrowDown: '<path d="M9 3h6v9h4.5L12 21 4.5 12H9V3z" fill="#070508" stroke="#f4ead5" stroke-width="3" stroke-linejoin="round"/><path d="M9 3h6v9h4.5L12 21 4.5 12H9V3z" fill="#070508" stroke="#070508" stroke-width="0.6" stroke-linejoin="round"/>',
+  erArrowUp: '<path d="M9 21h6v-9h4.5L12 3 4.5 12H9v9z" fill="currentColor" stroke="#070508" stroke-width="3" stroke-linejoin="round"/><path d="M9 21h6v-9h4.5L12 3 4.5 12H9v9z" fill="currentColor" stroke="none"/>',
   shield: '<path d="M12 3l7.5 3.2v5.6c0 4.6-3.2 8-7.5 9.4-4.3-1.4-7.5-4.8-7.5-9.4V6.2L12 3z" fill="currentColor" opacity="0.28"/><path d="M12 3l7.5 3.2v5.6c0 4.6-3.2 8-7.5 9.4-4.3-1.4-7.5-4.8-7.5-9.4V6.2L12 3z"/>',
   flame: '<path d="M12 2.5c2.2 3.2 6 5.6 6 10.2a6 6 0 1 1-12 0c0-2.5 1.3-4.7 3-6.4.2 1.8 1.2 2.9 2.3 3.2-.5-2.3-.2-4.7.7-7z" fill="currentColor" opacity="0.3"/><path d="M12 2.5c2.2 3.2 6 5.6 6 10.2a6 6 0 1 1-12 0c0-2.5 1.3-4.7 3-6.4.2 1.8 1.2 2.9 2.3 3.2-.5-2.3-.2-4.7.7-7z"/>',
   keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2" fill="currentColor" opacity="0.18"/><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 10h1"/><path d="M10 10h1"/><path d="M14 10h1"/><path d="M18 10h0.5"/><path d="M7 14h10"/>',

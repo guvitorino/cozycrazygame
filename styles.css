@@ -59,7 +59,8 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 30%, #1c101b 0%, #070508 78%);
+  background: var(--stage-outer-bg, #0d0810);
+  transition: background-color 0.45s ease;
   color: var(--text-main);
   font-family: var(--font-ui);
   user-select: none;
@@ -97,31 +98,38 @@ body {
 #app {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
 }
 
-/* Proporção estrita 16:9 1:1 com 1280x720 */
+/* Arena lógica 1280x720 escalada em tela cheia mantendo 16:9 estrito */
 #canvas-stage {
   position: relative;
-  width: min(96vw, calc(94vh * 16 / 9), 1280px);
-  aspect-ratio: 16 / 9;
-  border-radius: var(--radius-lg);
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
   overflow: hidden;
-  border: 3px solid var(--ink);
-  box-shadow:
-    0 8px 0 var(--ink),
-    0 24px 52px rgba(0, 0, 0, 0.85),
-    inset 0 0 0 2px var(--border-bone-inner);
-  background: var(--obsidian);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--stage-outer-bg, #110b13);
+  transition: background-color 0.45s ease;
 }
 
 #game-canvas {
   display: block;
-  width: 100%;
-  height: 100%;
+  width: min(100vw, calc(100vh * 16 / 9));
+  width: min(100vw, calc(100dvh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  height: min(100dvh, calc(100vw * 9 / 16));
   aspect-ratio: 16 / 9;
   cursor: crosshair;
 }
@@ -398,7 +406,7 @@ body {
 }
 
 /* ============================================================
-   HUD In-Game (Dark-Cute de Alto Contraste, sólido sem desfoque)
+   HUD In-Game v5 (Minimalista estilo Elden Ring + Dark-Cute)
    ============================================================ */
 #hud-overlay {
   position: absolute;
@@ -416,7 +424,14 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding-right: 174px;
+  padding-right: 210px;
+}
+
+.hud-top-right-cluster {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  flex-shrink: 0;
 }
 
 .hud-panel {
@@ -433,18 +448,31 @@ body {
   transition: opacity 0.22s ease, transform 0.16s ease, box-shadow 0.18s ease;
 }
 
+/* Topo Esquerdo — SEM caixa de fundo (portrait + barras + Linha 1 ER + Linha 2 balas) */
 .hud-vitals {
-  min-width: 288px;
+  min-width: 280px;
+  max-width: 332px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  transition: opacity 0.22s ease;
 }
 
-.hud-vitals.hp-critical {
+.hud-vitals.hp-critical .hud-portrait-frame {
   box-shadow:
     inset 0 0 0 2px var(--crimson-bright),
-    0 4px 0 var(--ink),
-    0 0 18px rgba(220, 38, 38, 0.55);
+    0 3px 0 var(--ink),
+    0 0 16px rgba(220, 38, 38, 0.72);
+}
+
+.hud-vitals.hp-critical .hp-track {
+  box-shadow:
+    inset 0 0 0 1px rgba(254, 202, 202, 0.5),
+    0 0 12px rgba(220, 38, 38, 0.7);
 }
 
 .hud-vitals-header {
@@ -454,11 +482,11 @@ body {
 }
 
 .hud-portrait-frame {
-  width: 50px;
-  height: 50px;
+  width: 54px;
+  height: 54px;
   flex-shrink: 0;
-  border-radius: var(--radius-md);
-  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  border: 3px solid var(--ink);
   background: radial-gradient(circle at 50% 55%, rgba(220, 38, 38, 0.28), #0d080f 85%);
   box-shadow:
     inset 0 0 0 1.5px var(--border-bone-inner),
@@ -467,17 +495,18 @@ body {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  transition: box-shadow 0.2s ease;
 }
 
 #hud-portrait-canvas {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   display: block;
 }
 
 .hud-vitals-bars {
   flex: 1;
-  min-width: 0;
+  min-width: 212px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -487,25 +516,32 @@ body {
 .hud-dash-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .hud-bar-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.78rem;
-  font-weight: 800;
+  font-size: 0.74rem;
+  font-weight: 900;
   letter-spacing: 0.02em;
+  text-shadow:
+    0 2px 0 var(--ink),
+    0 0 5px rgba(7, 5, 8, 0.95),
+    -1px -1px 0 var(--ink),
+    1px -1px 0 var(--ink),
+    -1px 1px 0 var(--ink),
+    1px 1px 0 var(--ink);
 }
 
 .hud-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   color: var(--bone);
   text-transform: uppercase;
-  font-size: 0.72rem;
+  font-size: 0.69rem;
   letter-spacing: 0.05em;
 }
 
@@ -523,7 +559,13 @@ body {
   background: var(--ink);
   overflow: hidden;
   border: 2px solid var(--ink);
-  box-shadow: inset 0 0 0 1px rgba(232, 220, 196, 0.28);
+  box-shadow:
+    inset 0 0 0 1px rgba(232, 220, 196, 0.28),
+    0 2px 0 rgba(7, 5, 8, 0.9);
+}
+
+.dash-track {
+  height: 9px;
 }
 
 .progress-trail {
@@ -575,27 +617,6 @@ body {
   background: linear-gradient(90deg, #991b1b 0%, #dc2626 55%, #f59e0b 100%);
 }
 
-.hud-energy-pill {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 6px;
-  background: var(--obsidian-deep);
-  border: 1.5px solid var(--ink);
-  border-radius: 3px;
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.28);
-  font-size: 0.76rem;
-  color: var(--bone-muted);
-}
-
-.hud-energy-pill strong {
-  color: var(--gold-bright);
-  font-size: 0.95rem;
-  font-variant-numeric: tabular-nums;
-  margin-left: auto;
-  display: inline-block;
-}
-
 .hud-pop {
   animation: hudPop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -606,98 +627,158 @@ body {
   100% { transform: scale(1); }
 }
 
-.hud-status-badges {
+/* Linha 1: Ícones quadrados estilo Elden Ring (Fraqueza, Debuffs, SSJ) */
+.hud-status-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  align-items: center;
+  gap: 6px;
+  padding-left: 2px;
 }
 
-.hud-status-badges:empty {
+.hud-status-row:empty {
   display: none;
 }
 
-.hud-weakness-badge,
-.hud-ssj-badge {
+.hud-er-icon {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+  border: 2.5px solid var(--ink);
+  background: rgba(17, 11, 19, 0.94);
+  color: var(--parchment);
+  box-shadow:
+    inset 0 0 0 1.5px var(--er-ring, rgba(232, 220, 196, 0.38)),
+    0 2px 0 var(--ink);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 0.72rem;
-  font-weight: 900;
-  border: 2px solid var(--ink);
-  background: var(--obsidian-deep);
-  color: var(--parchment);
-  letter-spacing: 0.02em;
-  box-shadow:
-    inset 0 0 0 1px rgba(232, 220, 196, 0.35),
-    0 2px 0 var(--ink);
+  justify-content: center;
+  flex-shrink: 0;
+  pointer-events: auto;
+  cursor: help;
+  transition: transform 0.12s ease;
 }
 
-.hud-ssj-badge {
-  background: rgba(245, 158, 11, 0.22);
-  color: var(--gold-pale);
+.hud-er-icon:hover,
+.hud-er-icon:focus-visible {
+  transform: translateY(-1px) scale(1.06);
+  z-index: 35;
+  outline: none;
+}
+
+.hud-er-main-icon {
+  display: block;
+}
+
+.hud-er-arrow {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 13px;
+  height: 13px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 0 rgba(7, 5, 8, 0.95));
+}
+
+.hud-er-timer {
+  position: absolute;
+  left: -3px;
+  top: -6px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--parchment);
+  font-size: 0.58rem;
+  font-weight: 900;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid rgba(232, 220, 196, 0.48);
+  pointer-events: none;
+}
+
+.hud-er-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: auto;
+  bottom: auto;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--obsidian);
+  border: 2.5px solid var(--ink);
   box-shadow:
-    inset 0 0 0 1px rgba(250, 204, 21, 0.6),
-    0 2px 0 var(--ink);
+    inset 0 0 0 1px var(--border-bone-inner),
+    0 4px 0 var(--ink),
+    0 10px 20px rgba(0, 0, 0, 0.85);
+  color: var(--parchment);
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+  text-shadow: none;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  z-index: 60;
+}
+
+.hud-er-icon:hover .hud-er-tooltip,
+.hud-er-icon:focus-visible .hud-er-tooltip {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .hud-debuffs-list {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 5px;
+  align-items: center;
+  gap: 6px;
 }
 
 .hud-debuffs-list:empty {
   display: none;
 }
 
-.hud-debuff-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.71rem;
-  font-weight: 900;
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  border: 2px solid var(--ink);
-  color: var(--parchment);
-  font-variant-numeric: tabular-nums;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
-    0 2px 0 var(--ink);
-}
-
 .hud-debuff-pill.debuff-fire {
   background: #7c2d12;
   color: #fed7aa;
-  box-shadow: inset 0 0 0 1px #fb923c, 0 2px 0 var(--ink);
+  --er-ring: #fb923c;
 }
 
 .hud-debuff-pill.debuff-ice {
   background: #0c4a6e;
   color: #bae6fd;
-  box-shadow: inset 0 0 0 1px #7dd3fc, 0 2px 0 var(--ink);
+  --er-ring: #7dd3fc;
 }
 
 .hud-debuff-pill.debuff-poison {
   background: #14532d;
   color: #bbf7d0;
-  box-shadow: inset 0 0 0 1px #4ade80, 0 2px 0 var(--ink);
+  --er-ring: #4ade80;
 }
 
 .hud-debuff-pill.debuff-lightning {
   background: #713f12;
   color: #fef08a;
-  box-shadow: inset 0 0 0 1px #fde047, 0 2px 0 var(--ink);
+  --er-ring: #fde047;
+}
+
+/* Linha 2: Balas Ativas integradas ao bloco superior esquerdo */
+.hud-candies-row {
+  display: flex;
+  align-items: center;
+  padding-left: 2px;
+}
+
+.hud-candies-row:empty {
+  display: none;
 }
 
 /* Painel de Fase e Inimigos */
 .hud-stage-box {
   text-align: center;
-  min-width: 274px;
+  min-width: 266px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -711,7 +792,7 @@ body {
 
 .hud-stage-title {
   font-family: var(--font-display);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 900;
   color: var(--parchment);
   letter-spacing: 0.02em;
@@ -722,13 +803,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 0.78rem;
+  font-size: 0.77rem;
   color: var(--bone-muted);
 }
 
 .hud-enemies-line strong {
   color: var(--gold-bright);
-  font-size: 0.96rem;
+  font-size: 0.94rem;
   font-variant-numeric: tabular-nums;
   display: inline-block;
 }
@@ -750,16 +831,20 @@ body {
   transition: width 0.2s ease-out;
 }
 
-/* Barra do Chefe */
+/* Barra do Chefe (Centro Superior sem sobrepor vitals nem stage-box) */
 .hud-boss-wrap {
-  position: relative;
+  position: absolute;
+  top: 110px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 16;
   overflow: visible;
-  align-self: center;
-  width: min(560px, 68%);
+  width: min(480px, calc(100% - 700px));
+  min-width: 320px;
   background-color: rgba(17, 11, 19, 0.94);
   border: 3px solid var(--ink);
   border-radius: var(--radius-md);
-  padding: 8px 14px;
+  padding: 7px 13px;
   box-shadow:
     inset 0 0 0 1.5px rgba(220, 38, 38, 0.72),
     var(--shadow-ink-md),
@@ -807,7 +892,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 900;
   color: var(--gold-bright);
   letter-spacing: 0.03em;
@@ -822,117 +907,104 @@ body {
 }
 
 .boss-track {
-  height: 15px;
+  height: 14px;
 }
 
-/* Linha inferior da HUD */
+/* Linha inferior da HUD — Energia Maligna isolada no canto inferior direito */
 .hud-bottom-row {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
 }
 
-.hud-dash-stats {
-  min-width: 236px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.hud-stats-mini {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  font-size: 0.72rem;
-  color: var(--parchment);
-}
-
-.hud-stat-chip {
+.hud-energy-corner {
+  align-self: flex-end;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  background: var(--obsidian-deep);
-  border: 2px solid var(--ink);
-  border-radius: var(--radius-sm);
-  padding: 2px 6px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  box-shadow:
-    inset 0 0 0 1px rgba(232, 220, 196, 0.28),
-    0 2px 0 var(--ink);
+  gap: 8px;
+  padding: 4px 8px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+  text-shadow:
+    0 2px 0 var(--ink),
+    0 0 6px rgba(7, 5, 8, 0.95),
+    -1px -1px 0 var(--ink),
+    1px -1px 0 var(--ink),
+    -1px 1px 0 var(--ink),
+    1px 1px 0 var(--ink);
 }
 
+.hud-energy-orb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 2px 0 var(--ink));
+}
+
+.hud-energy-corner strong {
+  color: var(--gold-bright);
+  font-size: 1.48rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  display: inline-block;
+}
+
+.hud-vitals.hud-proximity-fade,
+.hud-energy-corner.hud-proximity-fade,
+.hud-stage-box.hud-proximity-fade,
 .hud-panel.hud-proximity-fade,
 .hud-boss-wrap.hud-proximity-fade {
   opacity: 0.22;
 }
 
-/* Balas compactas com ícones + tooltip rico (overflow: visible garantido) */
-.hud-candies-box {
-  max-width: 340px;
-  pointer-events: auto;
-  overflow: visible;
-}
-
-.hud-candies-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 5px;
-}
-
-.hud-candies-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.72rem;
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--bone);
-}
-
-.hud-candies-count {
-  font-size: 0.72rem;
-  font-weight: 900;
-  color: var(--gold-bright);
-  font-variant-numeric: tabular-nums;
-}
-
+/* Balas compactas com ícones + tooltip abaixo e à esquerda (nunca corta nas bordas) */
 .hud-candies-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
+  max-width: 318px;
+}
+
+.hud-candies-list:empty {
+  display: none;
 }
 
 .hud-candy-slot {
   position: relative;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border-radius: 4px;
   border: 2.5px solid var(--ink);
-  background: var(--obsidian-deep);
+  background: rgba(11, 7, 13, 0.94);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  pointer-events: auto;
   cursor: help;
   box-shadow:
-    inset 0 0 0 1px rgba(232, 220, 196, 0.35),
+    inset 0 0 0 1px var(--candy-ring, rgba(232, 220, 196, 0.42)),
     0 2px 0 var(--ink);
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
-.hud-candy-slot:hover {
-  transform: translateY(-2px) scale(1.08);
-  z-index: 30;
+.hud-candy-slot:hover,
+.hud-candy-slot:focus-visible {
+  transform: translateY(-1px) scale(1.08);
+  z-index: 35;
+  outline: none;
 }
 
 .hud-candy-tooltip {
   position: absolute;
-  bottom: calc(100% + 10px);
-  right: 0;
+  top: calc(100% + 8px);
+  left: 0;
+  right: auto;
+  bottom: auto;
   width: 232px;
   padding: 9px 11px;
   border-radius: var(--radius-md);
@@ -947,9 +1019,9 @@ body {
   text-shadow: none;
   pointer-events: none;
   opacity: 0;
-  transform: translateY(4px);
+  transform: translateY(-4px);
   transition: opacity 0.14s ease, transform 0.14s ease;
-  z-index: 50;
+  z-index: 60;
 }
 
 .hud-candy-slot:hover .hud-candy-tooltip,
@@ -986,9 +1058,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 9px;
+  padding: 3px 8px;
   border-radius: var(--radius-sm);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 800;
   background: var(--obsidian-deep);
   border: 2px solid var(--ink);
@@ -1015,7 +1087,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 12px 14px;
   background: radial-gradient(circle at 50% 34%, rgba(30, 14, 24, 0.92) 0%, rgba(7, 5, 8, 0.97) 78%);
   overflow-y: auto;
 }
@@ -1071,11 +1143,11 @@ body {
    Tela 1: Criador Modular de Monstro (TITLE_CREATOR)
    ============================================================ */
 .creator-shell {
-  width: min(1060px, 98%);
-  padding: 16px 22px 18px;
+  width: min(1060px, 97%);
+  padding: 12px 20px 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 9px;
 }
 
 .creator-header {
@@ -1084,10 +1156,10 @@ body {
 
 .title-badge {
   display: inline-block;
-  padding: 4px 20px;
+  padding: 3px 18px;
   background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
   color: var(--parchment);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 900;
   text-transform: uppercase;
   letter-spacing: 0.12em;
@@ -1097,8 +1169,8 @@ body {
 
 .game-logo {
   font-family: var(--font-display);
-  margin: 6px 0 2px;
-  font-size: clamp(1.55rem, 2.75vw, 2.35rem);
+  margin: 4px 0 2px;
+  font-size: clamp(1.42rem, 2.4vw, 2.1rem);
   font-weight: 900;
   letter-spacing: 0.03em;
   color: var(--parchment);
@@ -1107,27 +1179,27 @@ body {
 
 .game-tagline {
   margin: 0;
-  font-size: 0.86rem;
+  font-size: 0.82rem;
   color: var(--text-muted);
 }
 
 .record-banner {
-  margin-top: 6px;
+  margin-top: 5px;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  font-size: 0.78rem;
+  gap: 6px;
+  font-size: 0.75rem;
   color: var(--gold-pale);
-  min-height: 20px;
+  min-height: 18px;
 }
 
 .record-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: var(--radius-sm);
   background: var(--obsidian-deep);
   border: 2px solid var(--ink);
@@ -1139,8 +1211,8 @@ body {
 
 .creator-main-grid {
   display: grid;
-  grid-template-columns: 286px 1fr;
-  gap: 18px;
+  grid-template-columns: 268px 1fr;
+  gap: 16px;
   align-items: start;
 }
 
@@ -1148,13 +1220,13 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .preview-frame {
   position: relative;
-  width: 242px;
-  height: 232px;
+  width: 222px;
+  height: 202px;
   border-radius: var(--radius-lg);
   border: 3px solid var(--ink);
   background:
@@ -1171,9 +1243,9 @@ body {
 
 .preview-pedestal {
   position: absolute;
-  bottom: 22px;
-  width: 150px;
-  height: 36px;
+  bottom: 18px;
+  width: 142px;
+  height: 32px;
   border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(245, 158, 11, 0.34) 0%, rgba(220, 38, 38, 0.16) 52%, transparent 76%);
   border: 1.5px dashed rgba(232, 220, 196, 0.34);
@@ -1183,8 +1255,8 @@ body {
 #creator-preview-canvas {
   position: relative;
   z-index: 1;
-  width: 226px;
-  height: 226px;
+  width: 196px;
+  height: 196px;
 }
 
 .candy-starter-box {
@@ -1192,10 +1264,10 @@ body {
   background: var(--obsidian-deep);
   border: 3px solid var(--ink);
   border-radius: var(--radius-md);
-  padding: 10px 11px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   text-align: center;
   box-shadow:
     inset 0 0 0 1.5px var(--border-gold-inner),
@@ -1213,22 +1285,22 @@ body {
 }
 
 .candy-starter-preview {
-  font-size: 0.78rem;
-  line-height: 1.35;
+  font-size: 0.75rem;
+  line-height: 1.3;
   color: var(--bone);
-  min-height: 44px;
+  min-height: 38px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 
 .candy-starter-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 900;
 }
 
@@ -1245,10 +1317,10 @@ body {
   justify-content: center;
   gap: 5px;
   align-self: center;
-  margin-top: 3px;
-  padding: 3px 9px;
+  margin-top: 2px;
+  padding: 2px 8px;
   border-radius: var(--radius-sm);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 900;
   border: 2px solid var(--ink);
   background: var(--obsidian);
@@ -1261,23 +1333,23 @@ body {
 .creator-controls-col {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 9px;
 }
 
 .creator-controls-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
+  gap: 7px;
 }
 
 .creator-control-row {
   background: var(--surface-card);
   border: 2.5px solid var(--ink);
   border-radius: var(--radius-md);
-  padding: 8px 10px;
+  padding: 6px 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   box-shadow:
     inset 0 0 0 1px rgba(232, 220, 196, 0.24),
     0 3px 0 var(--ink);
@@ -1439,20 +1511,20 @@ kbd {
    Modais (Narrativa, Recompensa, Pausa, Fim)
    ============================================================ */
 .modal-card {
-  width: min(670px, 95%);
-  padding: 24px 28px;
+  width: min(670px, 94%);
+  padding: 18px 24px;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 10px;
 }
 
 .modal-kicker {
   align-self: center;
   display: inline-block;
-  padding: 4px 20px;
+  padding: 3px 18px;
   background: linear-gradient(180deg, #991b1b 0%, #6b1111 100%);
-  font-size: 0.73rem;
+  font-size: 0.71rem;
   font-weight: 900;
   text-transform: uppercase;
   letter-spacing: 0.14em;
@@ -1464,7 +1536,7 @@ kbd {
 .modal-title {
   font-family: var(--font-display);
   margin: 0;
-  font-size: clamp(1.38rem, 2.35vw, 1.95rem);
+  font-size: clamp(1.28rem, 2.15vw, 1.82rem);
   font-weight: 900;
   color: var(--parchment);
   text-shadow: 0 3px 0 var(--ink);
@@ -1472,24 +1544,24 @@ kbd {
 
 .modal-subtitle {
   margin: 0;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   color: var(--text-muted);
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .modal-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-size: 0.94rem;
-  line-height: 1.6;
+  gap: 8px;
+  font-size: 0.9rem;
+  line-height: 1.52;
   color: var(--text-main);
   text-align: left;
   background: var(--obsidian-deep);
   border: 2.5px solid var(--ink);
   border-radius: var(--radius-md);
   box-shadow: inset 0 0 0 1px rgba(232, 220, 196, 0.22);
-  padding: 14px 16px;
+  padding: 11px 14px;
 }
 
 .modal-body p {
@@ -1527,11 +1599,11 @@ kbd {
   background: radial-gradient(circle at 50% 24%, rgba(245, 158, 11, 0.16), var(--obsidian-deep) 74%);
   border: 3px solid var(--ink);
   border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   box-shadow:
     inset 0 0 0 1.5px var(--border-gold-inner),
     var(--shadow-ink-lg);
@@ -1627,17 +1699,17 @@ kbd {
    ============================================================ */
 .shop-shell {
   width: min(940px, 96%);
-  padding: 20px 24px;
+  padding: 14px 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .shop-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px 14px;
+  gap: 8px 12px;
   flex-wrap: wrap;
 }
 
@@ -1646,7 +1718,7 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 3px;
 }
 
 .shop-header-copy .modal-kicker {
@@ -1657,11 +1729,11 @@ kbd {
   background: linear-gradient(180deg, #331339 0%, #18091c 100%);
   border: 3px solid var(--ink);
   border-radius: var(--radius-md);
-  padding: 9px 16px;
+  padding: 6px 14px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: 1px;
   box-shadow:
     inset 0 0 0 1.5px var(--border-gold-inner),
     var(--shadow-ink-md);
@@ -1671,7 +1743,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1679,7 +1751,7 @@ kbd {
 }
 
 .shop-energy-badge strong {
-  font-size: 1.55rem;
+  font-size: 1.38rem;
   color: var(--gold-bright);
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
@@ -1691,10 +1763,10 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 6px 22px;
+  padding: 4px 18px;
   background: linear-gradient(180deg, #78350f 0%, #451a03 100%);
   color: var(--gold-pale);
-  font-size: 0.8rem;
+  font-size: 0.76rem;
   font-weight: 900;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1705,22 +1777,27 @@ kbd {
 .shop-stats-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 9px;
 }
 
 .shop-stat-card {
   background: var(--surface-card);
   border: 3px solid var(--ink);
   border-radius: var(--radius-md);
-  padding: 13px 15px;
+  padding: 10px 13px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 9px;
+  gap: 6px;
   box-shadow:
     inset 0 0 0 1.5px var(--border-bone-inner),
     var(--shadow-ink-md);
   transition: background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.shop-stat-card .btn {
+  padding: 7px 14px;
+  font-size: 0.85rem;
 }
 
 .shop-stat-card:hover {
@@ -1782,8 +1859,8 @@ kbd {
 
 .shop-stat-desc {
   margin: 0;
-  font-size: 0.81rem;
-  line-height: 1.4;
+  font-size: 0.77rem;
+  line-height: 1.32;
   color: var(--text-muted);
   text-align: left;
 }
@@ -1791,8 +1868,8 @@ kbd {
 .shop-synergy-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  min-height: 22px;
+  gap: 4px;
+  min-height: 20px;
 }
 
 .shop-synergy-chip {
@@ -1826,7 +1903,7 @@ kbd {
 
 .shop-pip {
   flex: 1;
-  height: 8px;
+  height: 7px;
   border-radius: 2px;
   background: var(--ink);
   border: 1.5px solid var(--ink);
@@ -1843,10 +1920,10 @@ kbd {
   border: 2.5px solid var(--ink);
   border-radius: var(--radius-md);
   box-shadow: inset 0 0 0 1px rgba(232, 220, 196, 0.22);
-  padding: 10px 12px;
+  padding: 8px 11px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   text-align: left;
 }
 
@@ -1870,14 +1947,14 @@ kbd {
 .end-summary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
   text-align: left;
   background: var(--obsidian-deep);
   border: 2.5px solid var(--ink);
   border-radius: var(--radius-md);
   box-shadow: inset 0 0 0 1px rgba(232, 220, 196, 0.22);
-  padding: 12px 14px;
-  font-size: 0.85rem;
+  padding: 10px 12px;
+  font-size: 0.82rem;
 }
 
 .end-summary-item {
@@ -1885,7 +1962,7 @@ kbd {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px;
+  padding: 3px 5px;
   border-bottom: 1px dashed rgba(232, 220, 196, 0.16);
 }
 
@@ -1907,18 +1984,165 @@ kbd {
   box-shadow:
     inset 0 0 0 1px var(--border-gold-inner),
     0 3px 0 var(--ink);
-  padding: 10px 14px;
-  font-size: 0.82rem;
+  padding: 8px 12px;
+  font-size: 0.79rem;
   color: var(--gold-pale);
-  line-height: 1.48;
+  line-height: 1.42;
 }
 
 .prank-note {
-  margin-top: 7px;
-  padding-top: 7px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px dashed rgba(248, 113, 113, 0.42);
-  font-size: 0.8rem;
+  font-size: 0.77rem;
   color: #fca5a5;
+}
+
+@media (max-height: 780px) {
+  .overlay-screen {
+    padding: 8px 12px;
+  }
+
+  .btn-lg {
+    padding: 9px 22px;
+    font-size: 0.92rem;
+  }
+
+  .creator-shell {
+    padding: 10px 16px 11px;
+    gap: 6px;
+  }
+
+  .game-logo {
+    font-size: clamp(1.32rem, 2.2vw, 1.85rem);
+    margin: 2px 0 1px;
+  }
+
+  .game-tagline {
+    font-size: 0.78rem;
+  }
+
+  .record-banner {
+    margin-top: 3px;
+    font-size: 0.72rem;
+  }
+
+  .creator-main-grid {
+    grid-template-columns: 256px 1fr;
+    gap: 14px;
+  }
+
+  .creator-preview-col {
+    gap: 6px;
+  }
+
+  .preview-frame {
+    width: 210px;
+    height: 184px;
+  }
+
+  #creator-preview-canvas {
+    width: 180px;
+    height: 180px;
+  }
+
+  .candy-starter-box {
+    padding: 7px 9px;
+    gap: 5px;
+  }
+
+  .candy-starter-preview {
+    min-height: 32px;
+    font-size: 0.72rem;
+  }
+
+  .creator-controls-col {
+    gap: 7px;
+  }
+
+  .creator-controls-grid {
+    gap: 6px;
+  }
+
+  .creator-control-row {
+    padding: 5px 9px;
+    gap: 4px;
+  }
+
+  .controls-legend-card {
+    padding: 6px 10px;
+    font-size: 0.72rem;
+  }
+
+  .shop-shell {
+    padding: 10px 16px;
+    gap: 7px;
+  }
+
+  .shop-header .modal-title {
+    font-size: 1.38rem;
+  }
+
+  .shop-energy-badge {
+    padding: 5px 12px;
+  }
+
+  .shop-energy-badge strong {
+    font-size: 1.25rem;
+  }
+
+  .shop-stats-grid {
+    gap: 8px;
+  }
+
+  .shop-stat-card {
+    padding: 8px 11px;
+    gap: 5px;
+  }
+
+  .shop-stat-name {
+    font-size: 0.95rem;
+  }
+
+  .shop-stat-desc {
+    font-size: 0.74rem;
+    line-height: 1.28;
+  }
+
+  .shop-stat-card .btn {
+    padding: 6px 12px;
+    font-size: 0.82rem;
+  }
+
+  .shop-candies-footer {
+    padding: 6px 10px;
+    gap: 4px;
+  }
+
+  .modal-card {
+    padding: 14px 20px;
+    gap: 8px;
+  }
+
+  .modal-title {
+    font-size: clamp(1.22rem, 2vw, 1.65rem);
+  }
+
+  .modal-body {
+    padding: 10px 12px;
+    font-size: 0.86rem;
+    line-height: 1.44;
+  }
+
+  .reward-candy-panel {
+    padding: 11px 15px;
+    gap: 5px;
+  }
+
+  .reward-candy-emblem {
+    width: 52px;
+    height: 52px;
+  }
 }
 
 @media (max-width: 960px) {

@@ -16,6 +16,9 @@ import {
   ELEMENT_KEYS,
   ELEMENT_METADATA,
   ELEMENTAL_DEBUFFS,
+  ENEMY_HIT_RECOIL_DURATION,
+  ENEMY_SPAWN_ANIM_DURATION,
+  FLANKER_AI_CONFIG,
   PLAYER_BASE,
   PUDDLE_CONFIG,
   RANGED_ENEMY_CONFIG,
@@ -39,6 +42,7 @@ import {
   computeEnemyStatsForLevel,
   getAllMonsterPartPaths,
   getElementalChanceForStage,
+  getFlankerChanceForStage,
   getRangedChanceForStage,
   getSsjOrbCost,
   getUpgradeCost,
@@ -66,6 +70,7 @@ import {
   updateEnemiesAndWaves,
 } from '../src/gameplay/enemies.js';
 import { drawMonster } from '../src/render/monsterRenderer.js';
+import { createEffectsManager } from '../src/render/effectsRenderer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1054,6 +1059,350 @@ async function auditV4ContractsAndThemes() {
 }
 
 // ---------------------------------------------------------------------------
+// 3c. Auditoria v5 — Contratos IA Tática, Velocidade Player, VFX e Zero Emojis Global
+// ---------------------------------------------------------------------------
+async function auditV5ContractsAndAI() {
+  // 1) Constantes v5 e FLANKER_AI_CONFIG congelado e livre de luck/sorte
+  assert.equal(ENEMY_SPAWN_ANIM_DURATION, 0.35, 'ENEMY_SPAWN_ANIM_DURATION deve ser 0.35');
+  assert.equal(ENEMY_HIT_RECOIL_DURATION, 0.16, 'ENEMY_HIT_RECOIL_DURATION deve ser 0.16');
+  assert.equal(Object.isFrozen(FLANKER_AI_CONFIG), true, 'FLANKER_AI_CONFIG deve ser Object.freeze');
+
+  const expectedFlankerConfig = {
+    minStageIndex: 1,
+    baseFlankerChance: 0.20,
+    maxFlankerChance: 0.35,
+    interceptorChance: 0.30,
+    ambushTriggerDist: 145,
+    ambushWindup: 0.35,
+    ambushLungeDuration: 0.20,
+    ambushSpeedMultiplier: 2.6,
+    ambushCooldown: 3.8,
+    ambushDamageMultiplier: 1.25,
+    rearConeCosThreshold: -0.25,
+  };
+  assert.deepEqual(Object.keys(FLANKER_AI_CONFIG).sort(), Object.keys(expectedFlankerConfig).sort());
+  for (const [k, v] of Object.entries(expectedFlankerConfig)) {
+    assert.equal(FLANKER_AI_CONFIG[k], v, `FLANKER_AI_CONFIG.${k} esperado ${v}, obtido ${FLANKER_AI_CONFIG[k]}`);
+  }
+
+  assert.equal(getFlankerChanceForStage(0), 0, 'Fase 1 (stageIndex=0) deve ter 0% flanker');
+  assert.equal(getFlankerChanceForStage(1), 0.20, 'Fase 2 (stageIndex=1) deve ter 20% flanker');
+  assert.equal(getFlankerChanceForStage(9), 0.35, 'Fase 10 (stageIndex=9) deve ter 35% flanker');
+  let prevChance = getFlankerChanceForStage(1);
+  for (let s = 2; s <= 9; s += 1) {
+    const cur = getFlankerChanceForStage(s);
+    assert.ok(cur > prevChance, `getFlankerChanceForStage(${s})=${cur} deve crescer monotonicamente (> ${prevChance})`);
+    prevChance = cur;
+  }
+  assert.equal(/luck|sorte/i.test(JSON.stringify(FLANKER_AI_CONFIG)), false, 'FLANKER_AI_CONFIG não pode referenciar luck');
+  assert.equal(/luck|sorte/i.test(getFlankerChanceForStage.toString()), false, 'getFlankerChanceForStage não pode referenciar luck');
+
+  // 2) Rastreamento de player.vx / player.vy em createPlayer e updatePlayer
+  const appearance = buildMonsterAppearance('red');
+  const velPlayer = createPlayer(appearance, { speed: 4, force: 3, regen: 2 }, []);
+  assert.equal(velPlayer.vx, 0, 'createPlayer deve inicializar vx = 0');
+  assert.equal(velPlayer.vy, 0, 'createPlayer deve inicializar vy = 0');
+
+  updatePlayer(
+    velPlayer,
+    { moveX: 1, moveY: 0, mouseX: 900, mouseY: 360, attackPressed: false, attackDown: false, dashPressed: false },
+    0.05
+  );
+  assert.ok(
+    Math.abs(velPlayer.vx - velPlayer.derived.moveSpeed) < 1e-6,
+    `player.vx (${velPlayer.vx}) deve igualar moveSpeed (${velPlayer.derived.moveSpeed}) ao andar para +X`
+  );
+  assert.equal(velPlayer.vy, 0);
+
+  updatePlayer(
+    velPlayer,
+    { moveX: 0, moveY: 0, mouseX: 900, mouseY: 360, attackPressed: false, attackDown: false, dashPressed: false },
+    0.05
+  );
+  assert.equal(velPlayer.vx, 0, 'player.vx deve zerar quando parado');
+  assert.equal(velPlayer.vy, 0, 'player.vy deve zerar quando parado');
+
+  updatePlayer(
+    velPlayer,
+    { moveX: 0, moveY: 1, mouseX: 900, mouseY: 360, attackPressed: false, attackDown: false, dashPressed: true },
+    0.02
+  );
+  assert.ok(velPlayer.vy > velPlayer.derived.moveSpeed * 2, `player.vy deve refletir velocidade de dash (${velPlayer.vy})`);
+
+  // 3) spawnEnemy aiRole por fase e invariância luck=1 vs luck=10
+  for (let i = 0; i < 100; i += 1) {
+    const s1Enemy = spawnEnemy({ tierIndex: 0, level: 10, stageConfig: STAGES[0], isRanged: false });
+    assert.equal(s1Enemy.aiRole, 'chaser', 'Fase 1 deve gerar apenas aiRole=chaser');
+    assert.equal(s1Enemy.ambushState, null);
+    assert.equal(s1Enemy.spawnAnimTimer, ENEMY_SPAWN_ANIM_DURATION);
+    assert.equal(s1Enemy.hitRecoilTimer, 0);
+  }
+
+  for (const sIdx of [1, 9]) {
+    const roleCounts = { chaser: 0, interceptor: 0, flanker: 0 };
+    for (let i = 0; i < 400; i += 1) {
+      const e = spawnEnemy({ tierIndex: i % 3, level: 30, stageConfig: STAGES[sIdx], isRanged: false });
+      assert.ok(e.aiRole in roleCounts, `aiRole inesperado: ${e.aiRole}`);
+      roleCounts[e.aiRole] += 1;
+      if (e.aiRole === 'flanker') {
+        assert.ok(e.ambushState && e.ambushState.phase === 'ready', 'flanker deve possuir ambushState inicializado');
+      } else {
+        assert.equal(e.ambushState, null);
+      }
+    }
+    assert.ok(roleCounts.chaser > 20, `Fase ${sIdx + 1}: poucos chasers (${roleCounts.chaser})`);
+    assert.ok(roleCounts.interceptor > 20, `Fase ${sIdx + 1}: poucos interceptors (${roleCounts.interceptor})`);
+    assert.ok(roleCounts.flanker > 20, `Fase ${sIdx + 1}: poucos flankers (${roleCounts.flanker})`);
+  }
+
+  const rangedS5 = spawnEnemy({ tierIndex: 0, level: 40, stageConfig: STAGES[4], isRanged: true });
+  const bossS10 = spawnEnemy({ tierIndex: 2, level: 100, stageConfig: STAGES[9], isBoss: true });
+  assert.equal(rangedS5.aiRole, 'chaser');
+  assert.equal(bossS10.aiRole, 'chaser');
+  assert.equal(bossS10.ambushState, null);
+
+  // Invariância determinística luck=1 vs luck=10 para IA tática e emboscada
+  const runTacticalStep = (luckVal) => {
+    const p = createPlayer(appearance, { speed: 4, force: 3, regen: 2, luck: luckVal }, [], { weaknessElement: 'fire' });
+    p.x = 640;
+    p.y = 360;
+    p.facingAngle = 0;
+    p.vx = 180;
+    p.vy = 0;
+    const w = createStageWaveState(STAGES[4], [35, 42, 50]);
+    w.spawnedCount = w.totalToSpawn;
+    const f = spawnEnemy({ tierIndex: 1, level: 42, stageConfig: STAGES[4], isRanged: false, aiRole: 'flanker', element: 'ice', x: 540, y: 360 });
+    f.ambushState.cooldownTimer = 0;
+    f.attackCooldownTimer = 3.0;
+    const out1 = updateEnemiesAndWaves(w, [f], p, STAGES[4], 0.05);
+    const out2 = updateEnemiesAndWaves(w, [f], p, STAGES[4], FLANKER_AI_CONFIG.ambushWindup + 0.02);
+    const out3 = updateEnemiesAndWaves(w, [f], p, STAGES[4], 0.08);
+    return {
+      hp: p.hp,
+      phase: f.ambushState.phase,
+      fx: f.x,
+      fy: f.y,
+      swings: out2.enemyMeleeSwings.length,
+      ambushHits: out3.ambushHits.map((h) => ({ damage: h.damage, isBackstab: h.isBackstab })),
+    };
+  };
+  assert.deepEqual(runTacticalStep(1), runTacticalStep(10), 'luck=1 vs luck=10 divergiu na IA de emboscada');
+
+  // 4) Interceptador: mira preditiva à frente do jogador em movimento
+  const intWave = createStageWaveState(STAGES[2], [20, 26, 32]);
+  intWave.spawnedCount = intWave.totalToSpawn;
+  const intPlayer = createPlayer(appearance, { speed: 5, force: 3, regen: 2 }, []);
+  intPlayer.x = 640;
+  intPlayer.y = 360;
+  intPlayer.vx = 260;
+  intPlayer.vy = 0;
+
+  const interceptor = spawnEnemy({ tierIndex: 0, level: 20, stageConfig: STAGES[2], isRanged: false, aiRole: 'interceptor', element: null, x: 640, y: 160 });
+  const chaser = spawnEnemy({ tierIndex: 0, level: 20, stageConfig: STAGES[2], isRanged: false, aiRole: 'chaser', element: null, x: 640, y: 160 });
+  // Atualiza separadamente para não haver repulsão mútua
+  const intWave2 = createStageWaveState(STAGES[2], [20, 26, 32]);
+  intWave2.spawnedCount = intWave2.totalToSpawn;
+  updateEnemiesAndWaves(intWave, [interceptor], intPlayer, STAGES[2], 0.05);
+  updateEnemiesAndWaves(intWave2, [chaser], intPlayer, STAGES[2], 0.05);
+  assert.ok(interceptor.x > 640 + 1.5, `Interceptor deve antecipar movimento em +X (x=${interceptor.x})`);
+  assert.ok(Math.abs(chaser.x - 640) < 1e-6, `Chaser deve seguir posição atual (x=${chaser.x})`);
+
+  // 5) Flanqueador: órbita lateral na frente + máquina de estados ambushState (backstab 1.25x vs frente 1.0x)
+  const orbWave = createStageWaveState(STAGES[2], [20, 26, 32]);
+  orbWave.spawnedCount = orbWave.totalToSpawn;
+  const orbPlayer = createPlayer(appearance, { speed: 3, force: 3, regen: 2 }, []);
+  orbPlayer.x = 640;
+  orbPlayer.y = 360;
+  orbPlayer.facingAngle = 0; // olhando para +X
+  const orbFlanker = spawnEnemy({ tierIndex: 0, level: 20, stageConfig: STAGES[2], isRanged: false, aiRole: 'flanker', element: null, x: 760, y: 360 });
+  orbFlanker.orbitSign = 1;
+  orbFlanker.ambushState.cooldownTimer = 2.0;
+  updateEnemiesAndWaves(orbWave, [orbFlanker], orbPlayer, STAGES[2], 0.05);
+  assert.ok(Math.abs(orbFlanker.y - 360) > 1.5, `Flanker na frente deve orbitar lateralmente (y=${orbFlanker.y})`);
+  assert.equal(orbFlanker.ambushState.phase, 'ready');
+
+  // 5a) Backstab completo pelas costas: ready -> windup (0.35s) -> lunging (0.20s @ 2.6x) -> ready (3.8s cooldown), 1.25x + ambushHits
+  const ambWave = createStageWaveState(STAGES[3], [30, 36, 42]);
+  ambWave.spawnedCount = ambWave.totalToSpawn;
+  const ambPlayer = createPlayer(appearance, { speed: 3, force: 3, regen: 2 }, [], { weaknessElement: null });
+  ambPlayer.x = 640;
+  ambPlayer.y = 360;
+  ambPlayer.facingAngle = 0; // costas em -X
+  const backFlanker = spawnEnemy({ tierIndex: 1, level: 36, stageConfig: STAGES[3], isRanged: false, aiRole: 'flanker', element: null, x: 540, y: 360 });
+  backFlanker.ambushState.cooldownTimer = 0;
+  backFlanker.attackCooldownTimer = 3.0;
+
+  const wOut1 = updateEnemiesAndWaves(ambWave, [backFlanker], ambPlayer, STAGES[3], 0.05);
+  assert.equal(backFlanker.ambushState.phase, 'windup', 'Flanker atrás do jogador dentro de 145px deve entrar em windup');
+  assert.equal(wOut1.ambushHits.length, 0);
+
+  const wOut2 = updateEnemiesAndWaves(ambWave, [backFlanker], ambPlayer, STAGES[3], FLANKER_AI_CONFIG.ambushWindup + 0.01);
+  assert.equal(backFlanker.ambushState.phase, 'lunging', 'Após 0.35s de windup deve entrar em lunging');
+  assert.ok(
+    wOut2.enemyMeleeSwings.some((s) => s.isAmbush === true),
+    'Transição para lunging deve emitir enemyMeleeSwings com isAmbush=true'
+  );
+
+  // Avança durante a estocada (0.20s) e verifica velocidade 2.6x + hit 1.25x
+  const xBeforeLungeStep = backFlanker.x;
+  let totalBackstabHits = [];
+  let maxStepSpeed = 0;
+  for (let step = 0; step < 6; step += 1) {
+    const px = backFlanker.x;
+    const stepOut = updateEnemiesAndWaves(ambWave, [backFlanker], ambPlayer, STAGES[3], 0.04);
+    if (backFlanker.ambushState.phase === 'lunging' || step === 0) {
+      const spd = (backFlanker.x - px) / 0.04;
+      maxStepSpeed = Math.max(maxStepSpeed, spd);
+    }
+    totalBackstabHits.push(...stepOut.ambushHits);
+    if (backFlanker.ambushState.phase === 'ready') break;
+  }
+  assert.ok(backFlanker.x > xBeforeLungeStep, 'Flanker em lunging deve avançar em direção ao jogador');
+  assert.ok(
+    Math.abs(maxStepSpeed - backFlanker.moveSpeed * FLANKER_AI_CONFIG.ambushSpeedMultiplier) < 25,
+    `Velocidade de estocada (${maxStepSpeed}) deve ser ~2.6x (${backFlanker.moveSpeed * FLANKER_AI_CONFIG.ambushSpeedMultiplier})`
+  );
+  assert.equal(totalBackstabHits.length, 1, 'Backstab deve emitir exatamente 1 ambushHits');
+  assert.equal(totalBackstabHits[0].isBackstab, true);
+  assert.equal(
+    totalBackstabHits[0].damage,
+    Math.round(backFlanker.damage * FLANKER_AI_CONFIG.ambushDamageMultiplier),
+    'Dano de emboscada pelas costas deve ser 1.25x'
+  );
+  assert.equal(backFlanker.ambushState.phase, 'ready', 'Após 0.20s de estocada deve retornar a ready');
+  assert.ok(
+    backFlanker.ambushState.cooldownTimer >= FLANKER_AI_CONFIG.ambushCooldown - 0.05,
+    `Cooldown após emboscada deve reiniciar em ${FLANKER_AI_CONFIG.ambushCooldown}s (obtido ${backFlanker.ambushState.cooldownTimer})`
+  );
+
+  // 5b) Jogador vira de frente para o flanker durante lunging -> dano 1.0x e ZERO ambushHits
+  const frontWave = createStageWaveState(STAGES[3], [30, 36, 42]);
+  frontWave.spawnedCount = frontWave.totalToSpawn;
+  const frontPlayer = createPlayer(appearance, { speed: 3, force: 3, regen: 2 }, [], { weaknessElement: null });
+  frontPlayer.x = 640;
+  frontPlayer.y = 360;
+  frontPlayer.facingAngle = 0; // inicialmente costas para -X
+  const turnFlanker = spawnEnemy({ tierIndex: 1, level: 36, stageConfig: STAGES[3], isRanged: false, aiRole: 'flanker', element: null, x: 540, y: 360 });
+  turnFlanker.ambushState.cooldownTimer = 0;
+  turnFlanker.attackCooldownTimer = 3.0;
+
+  updateEnemiesAndWaves(frontWave, [turnFlanker], frontPlayer, STAGES[3], 0.05);
+  assert.equal(turnFlanker.ambushState.phase, 'windup');
+  updateEnemiesAndWaves(frontWave, [turnFlanker], frontPlayer, STAGES[3], FLANKER_AI_CONFIG.ambushWindup + 0.01);
+  assert.equal(turnFlanker.ambushState.phase, 'lunging');
+
+  // Jogador vira para encarar o flanqueador antes do impacto
+  frontPlayer.facingAngle = Math.PI;
+  let frontOutHits = [];
+  let frontDmgTaken = 0;
+  for (let step = 0; step < 6; step += 1) {
+    const out = updateEnemiesAndWaves(frontWave, [turnFlanker], frontPlayer, STAGES[3], 0.04);
+    frontOutHits.push(...out.ambushHits);
+    frontDmgTaken += out.playerDamageTaken;
+  }
+  assert.equal(frontOutHits.length, 0, 'Se o jogador virou de frente, ambushHits deve ser 0');
+  assert.equal(frontDmgTaken, turnFlanker.damage, 'Estocada defendida de frente deve causar dano 1.0x');
+
+  // 6) drawMonster (spawnAnimTimer, hitRecoilTimer, auras elementais, ambush windup/lunging) + createEffectsManager
+  const drawOps = { fills: 0, strokes: 0, texts: 0 };
+  const mockCtx = {
+    globalAlpha: 1,
+    fillStyle: '#000000',
+    strokeStyle: '#000000',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '',
+    shadowBlur: 0,
+    globalCompositeOperation: 'source-over',
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    scale() {},
+    setLineDash() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    bezierCurveTo() {},
+    arc() {},
+    ellipse() {},
+    measureText(t) { return { width: String(t || '').length * 7 }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+    createLinearGradient() { return { addColorStop() {} }; },
+    fill() { drawOps.fills += 1; },
+    stroke() { drawOps.strokes += 1; },
+    fillRect() { drawOps.fills += 1; },
+    fillText() { drawOps.texts += 1; },
+    strokeText() { drawOps.strokes += 1; },
+    drawImage() {},
+  };
+
+  for (const elem of ELEMENT_KEYS) {
+    const vfxEnemy = spawnEnemy({ tierIndex: 2, level: 55, stageConfig: STAGES[5], isRanged: false, aiRole: 'flanker', element: elem, x: 400, y: 300 });
+    vfxEnemy.spawnAnimTimer = 0.2;
+    vfxEnemy.hitRecoilTimer = 0.1;
+    vfxEnemy.hitRecoilDirX = 1;
+    vfxEnemy.hitRecoilDirY = 0;
+    vfxEnemy.ambushState.phase = 'windup';
+    vfxEnemy.ambushState.windupTimer = 0.2;
+    drawMonster(mockCtx, vfxEnemy, { showHpBar: true });
+    vfxEnemy.spawnAnimTimer = 0;
+    vfxEnemy.ambushState.phase = 'lunging';
+    vfxEnemy.ambushState.lungeTimer = 0.1;
+    drawMonster(mockCtx, vfxEnemy, { showHpBar: true });
+  }
+  assert.ok(drawOps.fills > 20 && drawOps.strokes > 20, 'drawMonster v5 VFX deve executar comandos de desenho');
+
+  const fx = createEffectsManager();
+  assert.equal(typeof fx.spawnEnemySlashEffect, 'function');
+  assert.equal(typeof fx.spawnEnemyDeathBurst, 'function');
+  fx.spawnEnemySlashEffect({ x: 300, y: 300, angle: 0.4, range: 52, element: 'fire', tierIndex: 2, isAmbush: true });
+  fx.spawnEnemyDeathBurst({ x: 400, y: 300, element: 'poison', tierIndex: 2, isBoss: true });
+  fx.update(0.05);
+  const beforeFxFills = drawOps.fills;
+  fx.render(mockCtx);
+  assert.ok(drawOps.fills > beforeFxFills, 'effectsManager.render deve desenhar partículas/arcos v5');
+  fx.clear();
+  const afterClearFills = drawOps.fills;
+  fx.render(mockCtx);
+  assert.equal(drawOps.fills, afterClearFills, 'effectsManager.clear deve limpar todos os efeitos v5');
+
+  // 7) Varredura zero emojis Unicode pictográficos em TODOS os arquivos src/**/*.js (exceto candies.js) e index.html
+  const emojiRegex = /\p{Extended_Pictographic}/gu;
+  const allSrcJs = (await listFilesRecursive(path.join(ROOT_DIR, 'src'))).filter(
+    (f) => f.endsWith('.js') && !f.endsWith(`${path.sep}candies.js`)
+  );
+  const allScanFiles = [path.join(ROOT_DIR, 'index.html'), ...allSrcJs];
+  const emojiViolations = [];
+  for (const full of allScanFiles) {
+    const content = await fs.readFile(full, 'utf8');
+    const matches = content.match(emojiRegex);
+    if (matches && matches.length > 0) {
+      emojiViolations.push({
+        file: path.relative(ROOT_DIR, full).replace(/\\/g, '/'),
+        matches: [...new Set(matches)],
+      });
+    }
+  }
+  assert.equal(
+    emojiViolations.length,
+    0,
+    `Emojis Unicode pictográficos encontrados na v5: ${JSON.stringify(emojiViolations)}`
+  );
+
+  recordCheck(
+    '3c. Auditoria v5 (Contratos IA Tática, vx/vy, Flanker/Interceptor, VFX Inimigos & Zero Emojis)',
+    `FLANKER_AI_CONFIG/spawn/recoil OK; vx/vy OK; interceptor/flanker (backstab 1.25x vs frente 1.0x) OK; luck=1 vs 10 idêntico; VFX & 0 emojis em ${allScanFiles.length} arquivos`
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 4a. Caminhos Relativos e Integridade de Assets em Disco
 // ---------------------------------------------------------------------------
 async function auditRelativePathsAndAssetsOnDisk() {
@@ -1396,11 +1745,196 @@ async function auditBrowserAndPlaytest() {
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 1366,
-      height: 820,
+      width: 1280,
+      height: 720,
       deviceScaleFactor: 1,
       mobile: false,
     });
+
+    const assertFullScreenNoScroll = async (contextLabel, { checkStartBtn = false, checkNextStageBtn = false } = {}) => {
+      const m = await cdp.eval(`(() => {
+        const doc = document.documentElement;
+        const stage = document.getElementById('canvas-stage');
+        const canvas = document.getElementById('game-canvas');
+        const stageRect = stage.getBoundingClientRect();
+        const canvasRect = canvas.getBoundingClientRect();
+        const stageCs = getComputedStyle(stage);
+        const startBtn = document.getElementById('btn-start-run');
+        const nextBtn = document.getElementById('btn-next-stage');
+        const rectObj = (el) => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { top: r.top, left: r.left, bottom: r.bottom, right: r.right, width: r.width, height: r.height };
+        };
+        return {
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          scrollWidth: doc.scrollWidth,
+          scrollHeight: doc.scrollHeight,
+          stage: {
+            width: stageRect.width,
+            height: stageRect.height,
+            borderTop: parseFloat(stageCs.borderTopWidth) || 0,
+            paddingTop: parseFloat(stageCs.paddingTop) || 0,
+            boxShadow: stageCs.boxShadow,
+          },
+          canvas: {
+            width: canvasRect.width,
+            height: canvasRect.height,
+            ratio: canvasRect.width / canvasRect.height,
+          },
+          startBtnRect: rectObj(startBtn),
+          nextBtnRect: rectObj(nextBtn),
+        };
+      })()`);
+      assert.ok(
+        m.scrollHeight <= m.innerHeight && m.scrollWidth <= m.innerWidth,
+        `[${contextLabel}] Scrollbar detectada (${m.scrollWidth}x${m.scrollHeight} > ${m.innerWidth}x${m.innerHeight})`
+      );
+      assert.equal(Math.round(m.stage.width), m.innerWidth, `[${contextLabel}] #canvas-stage width deve preencher viewport`);
+      assert.equal(Math.round(m.stage.height), m.innerHeight, `[${contextLabel}] #canvas-stage height deve preencher viewport`);
+      assert.equal(m.stage.borderTop, 0, `[${contextLabel}] #canvas-stage não deve ter borda`);
+      assert.equal(m.stage.paddingTop, 0, `[${contextLabel}] #canvas-stage não deve ter padding`);
+      assert.equal(m.stage.boxShadow, 'none', `[${contextLabel}] #canvas-stage não deve ter boxShadow`);
+      assert.ok(Math.abs(m.canvas.ratio - 16 / 9) < 0.02, `[${contextLabel}] #game-canvas deve manter 16:9 (obtido ${m.canvas.ratio})`);
+
+      const assertInsideViewport = (r, name) => {
+        assert.ok(r && r.width > 0 && r.height > 0, `[${contextLabel}] ${name} não visível`);
+        assert.ok(
+          r.top >= 0 && r.left >= 0 && r.bottom <= m.innerHeight && r.right <= m.innerWidth,
+          `[${contextLabel}] ${name} cortado fora da viewport (${JSON.stringify(r)} vs ${m.innerWidth}x${m.innerHeight})`
+        );
+      };
+      if (checkStartBtn) assertInsideViewport(m.startBtnRect, '#btn-start-run');
+      if (checkNextStageBtn) assertInsideViewport(m.nextBtnRect, '#btn-next-stage');
+    };
+
+    const assertHudV5Layout = async (contextLabel, { expectSsjLevel = null, expectBoss = false } = {}) => {
+      const h = await cdp.eval(`(() => {
+        const hud = document.getElementById('hud-overlay');
+        const vitals = document.querySelector('.hud-vitals');
+        const vitalsCs = vitals ? getComputedStyle(vitals) : null;
+        const hpGroup = document.querySelector('.hp-group');
+        const dashGroup = document.querySelector('.dash-group');
+        const hpRect = hpGroup ? hpGroup.getBoundingClientRect() : null;
+        const dashRect = dashGroup ? dashGroup.getBoundingClientRect() : null;
+        const weaknessBadge = document.getElementById('hud-weakness-badge');
+        const ssjBadge = document.getElementById('hud-ssj-badge');
+        const candiesList = document.getElementById('hud-candies-list');
+        const energyCorner = document.querySelector('.hud-energy-corner');
+        const energyVal = document.getElementById('hud-energy-value');
+        const stageBox = document.querySelector('.hud-stage-box');
+        const topControls = document.getElementById('top-controls');
+        const bossBar = document.getElementById('hud-boss-bar');
+        const canvasRect = document.getElementById('game-canvas')?.getBoundingClientRect();
+
+        const rectObj = (el) => {
+          if (!el || el.classList.contains('hidden')) return null;
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+        };
+
+        return {
+          hudHidden: hud?.classList.contains('hidden'),
+          hudText: hud?.textContent || '',
+          statsMiniExists: Boolean(document.getElementById('hud-stats-mini')),
+          dashStatsExists: Boolean(document.querySelector('.hud-dash-stats')),
+          candiesBoxExists: Boolean(document.querySelector('.hud-candies-box')),
+          candiesCountExists: Boolean(document.getElementById('hud-candies-count')),
+          vitalsHasPanelClass: vitals?.classList.contains('hud-panel') ?? false,
+          vitalsStyle: vitalsCs ? {
+            bg: vitalsCs.backgroundColor,
+            borderW: parseFloat(vitalsCs.borderTopWidth) || 0,
+            boxShadow: vitalsCs.boxShadow,
+          } : null,
+          hpRect: hpRect ? { top: hpRect.top, bottom: hpRect.bottom } : null,
+          dashRect: dashRect ? { top: dashRect.top, bottom: dashRect.bottom } : null,
+          weakness: weaknessBadge ? {
+            hidden: weaknessBadge.classList.contains('hidden'),
+            dataset: weaknessBadge.dataset.weakness || null,
+            hasArrowDown: Boolean(weaknessBadge.querySelector('.hud-er-arrow-down')),
+            tooltip: weaknessBadge.querySelector('.hud-er-tooltip')?.textContent?.trim() || '',
+            ariaLabel: weaknessBadge.getAttribute('aria-label') || '',
+          } : null,
+          ssj: ssjBadge ? {
+            hidden: ssjBadge.classList.contains('hidden'),
+            dataset: ssjBadge.dataset.ssjLevel || null,
+            hasArrowUp: Boolean(ssjBadge.querySelector('.hud-er-arrow-up')),
+            text: ssjBadge.textContent?.trim() || '',
+            tooltip: ssjBadge.querySelector('.hud-er-tooltip')?.textContent?.trim() || '',
+          } : null,
+          candiesInsideVitals: Boolean(vitals && candiesList && vitals.contains(candiesList)),
+          energyInCorner: Boolean(energyCorner && energyVal && energyCorner.contains(energyVal)),
+          energyCornerRect: rectObj(energyCorner),
+          vitalsRect: rectObj(vitals),
+          stageBoxRect: rectObj(stageBox),
+          topControlsRect: rectObj(topControls),
+          bossBarRect: rectObj(bossBar),
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          canvasRect: canvasRect ? { left: canvasRect.left, top: canvasRect.top, right: canvasRect.right, bottom: canvasRect.bottom } : null,
+        };
+      })()`);
+
+      assert.equal(h.hudHidden, false, `[${contextLabel}] #hud-overlay deve estar visível`);
+      assert.equal(h.statsMiniExists, false, `[${contextLabel}] #hud-stats-mini deve ter sido removido`);
+      assert.equal(h.dashStatsExists, false, `[${contextLabel}] .hud-dash-stats antigo deve ter sido removido`);
+      assert.equal(h.candiesBoxExists, false, `[${contextLabel}] .hud-candies-box antigo deve ter sido removido`);
+      assert.equal(h.candiesCountExists, false, `[${contextLabel}] #hud-candies-count antigo deve ter sido removido`);
+      assert.equal(/\b(VEL|FOR|REG|SOR)\b/.test(h.hudText), false, `[${contextLabel}] HUD não deve exibir VEL/FOR/REG/SOR`);
+
+      assert.equal(h.vitalsHasPanelClass, false, `[${contextLabel}] .hud-vitals não deve ter .hud-panel`);
+      assert.equal(h.vitalsStyle.bg, 'rgba(0, 0, 0, 0)', `[${contextLabel}] .hud-vitals deve ter fundo transparente`);
+      assert.equal(h.vitalsStyle.borderW, 0, `[${contextLabel}] .hud-vitals não deve ter borda`);
+      assert.equal(h.vitalsStyle.boxShadow, 'none', `[${contextLabel}] .hud-vitals não deve ter boxShadow`);
+
+      assert.ok(h.hpRect && h.dashRect, `[${contextLabel}] Barras de Vida e Dash ausentes`);
+      assert.ok(h.dashRect.top >= h.hpRect.bottom - 2, `[${contextLabel}] Dash deve ficar abaixo da Vida`);
+
+      assert.ok(h.weakness && !h.weakness.hidden, `[${contextLabel}] #hud-weakness-badge visível`);
+      assert.equal(h.weakness.hasArrowDown, true, `[${contextLabel}] #hud-weakness-badge deve ter .hud-er-arrow-down`);
+      assert.match(h.weakness.tooltip, /Fraqueza:.*\(\+60% dano\)/i, `[${contextLabel}] Tooltip de fraqueza inválido`);
+
+      assert.equal(h.candiesInsideVitals, true, `[${contextLabel}] #hud-candies-list deve estar dentro de .hud-vitals`);
+      assert.equal(h.energyInCorner, true, `[${contextLabel}] #hud-energy-value deve estar dentro de .hud-energy-corner`);
+      assert.ok(
+        h.energyCornerRect &&
+          h.energyCornerRect.right >= h.innerWidth - 60 &&
+          h.energyCornerRect.bottom >= h.innerHeight - 60,
+        `[${contextLabel}] .hud-energy-corner deve ficar no canto inferior direito`
+      );
+
+      assert.ok(h.stageBoxRect && h.topControlsRect, `[${contextLabel}] .hud-stage-box e #top-controls devem estar visíveis`);
+      assert.ok(
+        h.stageBoxRect.right <= h.topControlsRect.left - 4,
+        `[${contextLabel}] .hud-stage-box (${h.stageBoxRect.right}) sobrepôs #top-controls (${h.topControlsRect.left})`
+      );
+
+      if (expectSsjLevel !== null && expectSsjLevel >= 1) {
+        assert.ok(h.ssj && !h.ssj.hidden, `[${contextLabel}] #hud-ssj-badge deve estar visível`);
+        assert.equal(h.ssj.dataset, String(expectSsjLevel));
+        assert.equal(h.ssj.hasArrowUp, true, `[${contextLabel}] #hud-ssj-badge deve ter .hud-er-arrow-up`);
+        assert.equal(h.ssj.text, SSJ_TIERS[expectSsjLevel].name);
+      }
+
+      if (expectBoss) {
+        assert.ok(h.bossBarRect, `[${contextLabel}] #hud-boss-bar deve estar visível na Fase 10`);
+        const overlapsVitals = !(
+          h.bossBarRect.right <= h.vitalsRect.left ||
+          h.bossBarRect.left >= h.vitalsRect.right ||
+          h.bossBarRect.bottom <= h.vitalsRect.top ||
+          h.bossBarRect.top >= h.vitalsRect.bottom
+        );
+        const overlapsStage = !(
+          h.bossBarRect.right <= h.stageBoxRect.left ||
+          h.bossBarRect.left >= h.stageBoxRect.right ||
+          h.bossBarRect.bottom <= h.stageBoxRect.top ||
+          h.bossBarRect.top >= h.stageBoxRect.bottom
+        );
+        assert.equal(overlapsVitals, false, `[${contextLabel}] #hud-boss-bar sobrepôs .hud-vitals`);
+        assert.equal(overlapsStage, false, `[${contextLabel}] #hud-boss-bar sobrepôs .hud-stage-box`);
+      }
+    };
 
     cdp.on('Runtime.consoleAPICalled', (p) => {
       if (p.type === 'error') {
@@ -1547,7 +2081,8 @@ async function auditBrowserAndPlaytest() {
     );
     await sleep(1200);
 
-    // Verifica canvas aspect ratio 16/9 e preview renderizado
+    // Verifica canvas aspect ratio 16/9, tela cheia e zero scrollbar em TITLE_CREATOR (1280x720)
+    await assertFullScreenNoScroll('1280x720 TITLE_CREATOR (inicial)', { checkStartBtn: true });
     const layoutMetrics = await cdp.eval(`(() => {
       const c = document.getElementById('game-canvas');
       const r = c.getBoundingClientRect();
@@ -1649,6 +2184,7 @@ async function auditBrowserAndPlaytest() {
       `data-weakness inválido no criador: ${creatorWeakness.weakness}`
     );
     assert.match(creatorWeakness.text, /Fraqueza da Run:.*\+60% dano/);
+    await assertFullScreenNoScroll('1280x720 TITLE_CREATOR (após sortear bala)', { checkStartBtn: true });
     const hasPhantomStarter = /Fantasma/i.test(starterCandyText);
     const starterDashDist = hasPhantomStarter ? 175 : 140;
 
@@ -1686,19 +2222,33 @@ async function auditBrowserAndPlaytest() {
 
     const hudWeakness = await cdp.eval(`(() => {
       const badge = document.getElementById('hud-weakness-badge');
-      return badge ? { hidden: badge.classList.contains('hidden'), text: badge.textContent.trim(), weakness: badge.dataset.weakness || null } : null;
+      return badge ? {
+        hidden: badge.classList.contains('hidden'),
+        text: badge.textContent.trim(),
+        tooltip: badge.querySelector('.hud-er-tooltip')?.textContent?.trim() || '',
+        hasArrowDown: Boolean(badge.querySelector('.hud-er-arrow-down')),
+        ariaLabel: badge.getAttribute('aria-label') || '',
+        weakness: badge.dataset.weakness || null,
+      } : null;
     })()`);
     assert.ok(hudWeakness && !hudWeakness.hidden, 'Badge fixo #hud-weakness-badge não visível na HUD');
     assert.equal(hudWeakness.weakness, creatorWeakness.weakness, 'Fraqueza na HUD divergiu da bala inicial');
-    assert.match(hudWeakness.text, /Fraqueza:/);
+    assert.equal(hudWeakness.hasArrowDown, true, 'v5: #hud-weakness-badge deve possuir .hud-er-arrow-down');
+    assert.match(hudWeakness.tooltip, /Fraqueza:.*\(\+60% dano\)/i);
+    assert.match(hudWeakness.ariaLabel, /Fraqueza:.*\(\+60% dano\)/i);
 
-    // v4: Verifica HUD dark-cute (.hud-panel e .hud-boss-wrap sem backdropFilter, borda #070508, boxShadow sólida),
-    // ausência de .hud-controls-hint em PLAYING, legendas presentes no Criador e Pausa, e #hud-ssj-badge oculto
+    await assertFullScreenNoScroll('1280x720 PLAYING');
+    await assertHudV5Layout('1280x720 PLAYING');
+
+    // v5: Verifica HUD dark-cute (.hud-stage-box/.hud-panel, .hud-boss-wrap, .hud-er-icon, .hud-candy-slot sem backdropFilter, borda #070508, boxShadow sólida),
+    // ausência de .hud-controls-hint e #hud-stats-mini em PLAYING, legendas presentes no Criador e Pausa, e #hud-ssj-badge oculto
     const hudStyleCheck = await cdp.eval(`(() => {
       const panelCount = document.querySelectorAll('.hud-panel').length;
       const targets = [
         ...document.querySelectorAll('.hud-panel'),
         document.querySelector('.hud-boss-wrap'),
+        document.getElementById('hud-weakness-badge'),
+        ...document.querySelectorAll('#hud-candies-list .hud-candy-slot'),
       ].filter(Boolean);
       const styles = targets.map((el) => {
         const cs = getComputedStyle(el);
@@ -1730,17 +2280,17 @@ async function auditBrowserAndPlaytest() {
     assert.equal(hudStyleCheck.hasPauseLegend, true, 'v4: #screen-pause .controls-legend-card ausente');
     assert.match(hudStyleCheck.pauseLegendText, /\bE\b/);
     assert.match(hudStyleCheck.pauseLegendText, /Interagir/);
-    assert.ok(hudStyleCheck.panelCount >= 4, 'Painéis .hud-panel não encontrados na HUD');
-    assert.ok(hudStyleCheck.styles.length >= 5, 'Elementos .hud-panel e .hud-boss-wrap não encontrados');
+    assert.ok(hudStyleCheck.panelCount >= 1, 'Painel .hud-panel (.hud-stage-box) não encontrado na HUD');
+    assert.ok(hudStyleCheck.styles.length >= 3, 'Elementos dark-cute da HUD v5 não encontrados');
     for (const s of hudStyleCheck.styles) {
-      assert.equal(s.backdropFilter, 'none', `v4: backdropFilter deve ser 'none' em "${s.cls}"`);
+      assert.equal(s.backdropFilter, 'none', `v4/v5: backdropFilter deve ser 'none' em "${s.cls}"`);
       assert.equal(
         s.borderTopColor,
         'rgb(7, 5, 8)',
-        `v4: borda de tinta #070508 esperada em "${s.cls}", obtido ${s.borderTopColor}`
+        `v4/v5: borda de tinta #070508 esperada em "${s.cls}", obtido ${s.borderTopColor}`
       );
-      assert.ok(s.borderTopWidth >= 2, `v4: largura de borda de tinta insuficiente em "${s.cls}": ${s.borderTopWidth}`);
-      assert.notEqual(s.boxShadow, 'none', `v4: boxShadow sólida deve estar definida em "${s.cls}"`);
+      assert.ok(s.borderTopWidth >= 2, `v4/v5: largura de borda de tinta insuficiente em "${s.cls}": ${s.borderTopWidth}`);
+      assert.notEqual(s.boxShadow, 'none', `v4/v5: boxShadow sólida deve estar definida em "${s.cls}"`);
     }
 
     // 5.3 Pause & Resume (#btn-pause e tecla Escape) + legenda visível na pausa
@@ -2020,6 +2570,7 @@ async function auditBrowserAndPlaytest() {
       50,
       'UPGRADE_SHOP visível'
     );
+    await assertFullScreenNoScroll('1280x720 UPGRADE_SHOP', { checkNextStageBtn: true });
 
     const energyBeforeShop = await cdp.eval(`Number(document.getElementById('shop-energy-display').textContent)`);
     assert.ok(energyBeforeShop >= 50, `Energia insuficiente para testar compras: ${energyBeforeShop}`);
@@ -2135,18 +2686,35 @@ async function auditBrowserAndPlaytest() {
     );
     assert.equal(nearHudCheck.hasFade, true);
 
+    await cdp.eval(`(() => { const st = window.__qaHarness.getState(); st.player.x = 1200; st.player.y = 665; })()`);
+    const nearEnergyCornerCheck = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const ec = document.querySelector('.hud-energy-corner');
+          if (!ec || !ec.classList.contains('hud-proximity-fade')) return null;
+          const op = Number(getComputedStyle(ec).opacity);
+          return Math.abs(op - 0.22) < 0.06 ? { hasFade: true, opacity: op } : null;
+        })()`),
+      3000,
+      40,
+      'v5: .hud-energy-corner com fade de proximidade (~0.22)'
+    );
+    assert.equal(nearEnergyCornerCheck.hasFade, true);
+
     await cdp.eval(`(() => { const st = window.__qaHarness.getState(); st.player.x = 640; st.player.y = 360; })()`);
     const awayHudCheck = await waitFor(
       () =>
         cdp.eval(`(() => {
           const v = document.querySelector('.hud-vitals');
-          if (!v || v.classList.contains('hud-proximity-fade')) return null;
-          const op = Number(getComputedStyle(v).opacity);
-          return op > 0.9 ? { hasFade: false, opacity: op } : null;
+          const ec = document.querySelector('.hud-energy-corner');
+          if (!v || !ec || v.classList.contains('hud-proximity-fade') || ec.classList.contains('hud-proximity-fade')) return null;
+          const opV = Number(getComputedStyle(v).opacity);
+          const opE = Number(getComputedStyle(ec).opacity);
+          return opV > 0.9 && opE > 0.9 ? { hasFade: false, opV, opE } : null;
         })()`),
       3000,
       40,
-      'R1: .hud-vitals remove fade ao afastar para o centro'
+      'R1/v5: .hud-vitals e .hud-energy-corner removem fade ao afastar para o centro'
     );
     assert.equal(awayHudCheck.hasFade, false);
 
@@ -2251,6 +2819,8 @@ async function auditBrowserAndPlaytest() {
               badgeHidden: badge?.classList.contains('hidden'),
               badgeLevel: badge?.dataset?.ssjLevel || null,
               badgeText: badge?.textContent?.trim() || '',
+              hasArrowUp: Boolean(badge?.querySelector('.hud-er-arrow-up')),
+              tooltipText: badge?.querySelector('.hud-er-tooltip')?.textContent?.trim() || '',
             };
           })()`),
         3000,
@@ -2264,7 +2834,9 @@ async function auditBrowserAndPlaytest() {
       assert.equal(after.energy, before.energy - before.orb.cost);
       assert.equal(after.badgeHidden, false);
       assert.equal(after.badgeLevel, String(targetLvl));
-      assert.equal(after.badgeText, SSJ_TIERS[targetLvl].name, 'v4: #hud-ssj-badge sem emoji prefixo');
+      assert.equal(after.hasArrowUp, true, `v5: #hud-ssj-badge deve possuir .hud-er-arrow-up em SSJ ${targetLvl}`);
+      assert.equal(after.tooltipText, SSJ_TIERS[targetLvl].name);
+      assert.equal(after.badgeText, SSJ_TIERS[targetLvl].name, 'v4/v5: #hud-ssj-badge sem emoji prefixo');
       assert.ok(after.derived.attackDamage > before.derived.attackDamage, `SSJ ${targetLvl} damage`);
       assert.ok(after.derived.moveSpeed > before.derived.moveSpeed, `SSJ ${targetLvl} moveSpeed`);
       assert.ok(after.derived.attackCooldown < before.derived.attackCooldown, `SSJ ${targetLvl} cooldown`);
@@ -2341,6 +2913,7 @@ async function auditBrowserAndPlaytest() {
     assert.equal(inflatedShop.bannerHidden, false, 'v4: #shop-ssj-inflation-banner deve ficar visível com ssjTransformCount=2');
     assert.match(inflatedShop.bannerText, /\+21%/);
     assert.match(inflatedShop.bannerText, /2/);
+    await assertFullScreenNoScroll('1280x720 UPGRADE_SHOP (inflação SSJ ativa)', { checkNextStageBtn: true });
     for (const key of STAT_KEYS) {
       assert.match(inflatedShop.costs[key], /\b30\b/, `v4: custo nível 1->2 de ${key} com SSJ×2 deve ser 30 EM`);
     }
@@ -2530,6 +3103,8 @@ async function auditBrowserAndPlaytest() {
             burnTimer: st.player.burnTimer,
             isWeakness: Boolean(st.player.lastDamageMeta?.isWeakness),
             pillText: pill.textContent.trim(),
+            hasArrowDown: Boolean(pill.querySelector('.hud-er-arrow-down')),
+            tooltipText: pill.querySelector('.hud-er-tooltip')?.textContent?.trim() || '',
             weaknessAttr: badge?.dataset?.weakness || null,
           };
         })()`),
@@ -2541,6 +3116,8 @@ async function auditBrowserAndPlaytest() {
     assert.ok(stage5FireCheck.puddlesCount >= 1);
     assert.equal(stage5FireCheck.isWeakness, true, 'Poça de fogo não aplicou fraqueza em candy_reach');
     assert.equal(stage5FireCheck.weaknessAttr, 'fire');
+    assert.equal(stage5FireCheck.hasArrowDown, true, 'v5: debuff de fogo deve ter .hud-er-arrow-down');
+    assert.match(stage5FireCheck.tooltipText, /Queimadura/);
     assert.match(stage5FireCheck.pillText, /Queimadura/);
 
     // Fase 5: poça de Veneno -> pill de Veneno com (-50% Reg) na HUD
@@ -2551,12 +3128,19 @@ async function auditBrowserAndPlaytest() {
           const st = window.__qaHarness.getState();
           const pill = document.querySelector('#hud-debuffs-list .hud-debuff-pill.debuff-poison');
           if (!st || !pill || !(st.player?.poisonTimer > 0)) return null;
-          return { poisonTimer: st.player.poisonTimer, pillText: pill.textContent.trim() };
+          return {
+            poisonTimer: st.player.poisonTimer,
+            pillText: pill.textContent.trim(),
+            hasArrowDown: Boolean(pill.querySelector('.hud-er-arrow-down')),
+            tooltipText: pill.querySelector('.hud-er-tooltip')?.textContent?.trim() || '',
+          };
         })()`),
       5000,
       50,
       'Poça de veneno e debuff ativo na Fase 5'
     );
+    assert.equal(stage5PoisonCheck.hasArrowDown, true, 'v5: debuff de veneno deve ter .hud-er-arrow-down');
+    assert.match(stage5PoisonCheck.tooltipText, /Veneno.*-50% Reg/);
     assert.match(stage5PoisonCheck.pillText, /Veneno.*-50% Reg/);
 
     // Fase 10: Chefe Rei Monstro <= 50% HP -> Fase 2 (.enraged, (FÚRIA!) e anel de 8 projéteis elementais)
@@ -2597,6 +3181,200 @@ async function auditBrowserAndPlaytest() {
       stage10BossCheck.elements.includes(stage10BossCheck.playerWeakness),
       'Anel de projéteis do chefe no navegador deve incluir a fraqueza do jogador'
     );
+    await assertHudV5Layout('1280x720 Stage 10 Boss', { expectBoss: true });
+
+    // v5: IA Tática & VFX no Navegador (?qa=1) — Flanker ambush 1.25x pelas costas + spawnAnimTimer + hitRecoilTimer + morte
+    await cdp.eval(`window.__qaHarness.jumpToStage(1, { starterCandyId: 'candy_titan', hp: 500 })`);
+    const cRect1280 = await cdp.eval(`(() => {
+      const r = document.getElementById('game-canvas').getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    })()`);
+    // Mira para a direita (+X) para garantir costas em -X
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: cRect1280.left + cRect1280.width * 0.85,
+      y: cRect1280.top + cRect1280.height * 0.5,
+    });
+    await sleep(60);
+
+    const flankerSetup = await cdp.eval(`(() => {
+      const st = window.__qaHarness.getState();
+      st.enemies.length = 0;
+      st.waveState.spawnTimer = 15;
+      st.player.hp = st.player.maxHp;
+      st.player.invulnTimer = 0;
+      st.player.lastDamageMeta = null;
+      const f = window.__qaHarness.spawnEnemy({
+        aiRole: 'flanker',
+        tierIndex: 0,
+        element: null,
+        x: st.player.x - 85,
+        y: st.player.y,
+      });
+      f.ambushState.cooldownTimer = 0;
+      f.attackCooldownTimer = 3.0;
+      return {
+        aiRole: f.aiRole,
+        spawnAnimTimer: f.spawnAnimTimer,
+        baseDamage: f.damage,
+        expectedBackstabDamage: Math.round(f.damage * 1.25),
+      };
+    })()`);
+    assert.equal(flankerSetup.aiRole, 'flanker');
+    assert.equal(flankerSetup.spawnAnimTimer, 0.35);
+
+    const ambushRes = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const st = window.__qaHarness.getState();
+          const f = st.enemies[0];
+          const meta = st.player.lastDamageMeta;
+          if (!f || !meta) return null;
+          return {
+            actualDamage: meta.actualDamage,
+            spawnAnimTimerAfter: f.spawnAnimTimer,
+            ambushPhase: f.ambushState?.phase,
+            cooldownTimer: f.ambushState?.cooldownTimer,
+          };
+        })()`),
+      4000,
+      30,
+      'v5: Flanker executando emboscada pelas costas no navegador'
+    );
+    assert.equal(
+      ambushRes.actualDamage,
+      flankerSetup.expectedBackstabDamage,
+      `v5: Dano de emboscada esperado ${flankerSetup.expectedBackstabDamage} (1.25x), obtido ${ambushRes.actualDamage}`
+    );
+    assert.ok(ambushRes.spawnAnimTimerAfter < 0.35, 'spawnAnimTimer deve decrementar nos frames do navegador');
+
+    // Testa hitRecoilTimer e morte (spawnEnemyDeathBurst) via golpe físico real
+    const recoilSetup = await cdp.eval(`(() => {
+      const st = window.__qaHarness.getState();
+      st.enemies.length = 0;
+      st.waveState.spawnTimer = 15;
+      st.player.attackCooldownTimer = 0;
+      const target = window.__qaHarness.spawnEnemy({
+        aiRole: 'chaser',
+        tierIndex: 0,
+        element: 'fire',
+        x: st.player.x + 48,
+        y: st.player.y,
+      });
+      target.hp = 250;
+      target.maxHp = 250;
+      return { killsBefore: st.runState.totalKills };
+    })()`);
+    await sendKey('keyDown', 'Space', ' ');
+    await sleep(35);
+    await sendKey('keyUp', 'Space', ' ');
+
+    const recoilObs = await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const st = window.__qaHarness.getState();
+          const e = st.enemies[0];
+          if (!e || e.hp >= 250 || e.hitRecoilTimer <= 0) return null;
+          return { hp: e.hp, hitRecoilTimer: e.hitRecoilTimer, hitFlashTimer: e.hitFlashTimer };
+        })()`),
+      2000,
+      20,
+      'v5: hitRecoilTimer ativo após golpe físico'
+    );
+    assert.ok(recoilObs.hitRecoilTimer > 0 && recoilObs.hitRecoilTimer <= 0.16);
+
+    await cdp.eval(`(() => {
+      const st = window.__qaHarness.getState();
+      if (st.enemies[0]) st.enemies[0].hp = 1;
+      st.player.attackCooldownTimer = 0;
+    })()`);
+    await sendKey('keyDown', 'Space', ' ');
+    await sleep(35);
+    await sendKey('keyUp', 'Space', ' ');
+    await waitFor(
+      () =>
+        cdp.eval(`(() => {
+          const st = window.__qaHarness.getState();
+          return st.runState.totalKills > ${recoilSetup.killsBefore} && st.enemies.length === 0;
+        })()`),
+      2500,
+      30,
+      'v5: inimigo morto e death burst executado'
+    );
+
+    // 5.8 Validação completa da v5 em 1366x768 (TITLE_CREATOR, PLAYING + Boss + SSJ + Mouse Mapping, UPGRADE_SHOP com inflação)
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1366,
+      height: 768,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await cdp.send('Page.navigate', { url: `${subUrl}?qa=1` });
+    await waitFor(
+      () =>
+        cdp.eval(
+          `Boolean(window.__qaHarness) && Boolean(document.getElementById('btn-start-run')) && !document.getElementById('screen-title-creator').classList.contains('hidden')`
+        ),
+      10000,
+      100,
+      '1366x768 TITLE_CREATOR pronto'
+    );
+    await assertFullScreenNoScroll('1366x768 TITLE_CREATOR (inicial)', { checkStartBtn: true });
+    await clickButton('#btn-draw-starter-candy');
+    await sleep(80);
+    await assertFullScreenNoScroll('1366x768 TITLE_CREATOR (após sortear bala)', { checkStartBtn: true });
+
+    await cdp.eval(`window.__qaHarness.jumpToStage(9, { starterCandyId: 'candy_reach', ssjLevel: 3, ssjTransformCount: 2, evilEnergy: 999, spawnBoss: true, hp: 500 })`);
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('hud-overlay').classList.contains('hidden')`),
+      3000,
+      40,
+      '1366x768 PLAYING pronto'
+    );
+    await assertFullScreenNoScroll('1366x768 PLAYING');
+    await assertHudV5Layout('1366x768 PLAYING (SSJ3 + Boss)', { expectSsjLevel: 3, expectBoss: true });
+
+    // Valida mapeamento de coordenadas do mouse em 1366x768 (esquerda -> ~PI, direita -> ~0)
+    const cRect1366 = await cdp.eval(`(() => {
+      const r = document.getElementById('game-canvas').getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    })()`);
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: cRect1366.left + cRect1366.width * 0.1,
+      y: cRect1366.top + cRect1366.height * 0.5,
+    });
+    await waitFor(
+      () => cdp.eval(`Math.abs(Math.abs(window.__qaHarness.getState().player.facingAngle) - Math.PI) < 0.25`),
+      2000,
+      30,
+      '1366x768 mapeamento mouse esquerda'
+    );
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: cRect1366.left + cRect1366.width * 0.9,
+      y: cRect1366.top + cRect1366.height * 0.5,
+    });
+    await waitFor(
+      () => cdp.eval(`Math.abs(window.__qaHarness.getState().player.facingAngle) < 0.25`),
+      2000,
+      30,
+      '1366x768 mapeamento mouse direita'
+    );
+
+    await cdp.eval(`window.__qaHarness.openUpgradeShop()`);
+    await waitFor(
+      () => cdp.eval(`!document.getElementById('screen-upgrade-shop').classList.contains('hidden')`),
+      3000,
+      40,
+      '1366x768 UPGRADE_SHOP pronto'
+    );
+    assert.equal(
+      await cdp.eval(`document.getElementById('shop-ssj-inflation-banner')?.classList.contains('hidden')`),
+      false,
+      '1366x768: #shop-ssj-inflation-banner deve estar visível'
+    );
+    await assertFullScreenNoScroll('1366x768 UPGRADE_SHOP (inflação SSJ ativa)', { checkNextStageBtn: true });
 
     // 4b checks: HTTP 404s (excluindo probe automático /favicon.ico), vazamento para raiz '/', console errors, page exceptions
     const appFailedRequests = httpCtx.failedRequests.filter((r) => r.url !== '/favicon.ico');
@@ -2639,7 +3417,7 @@ async function auditBrowserAndPlaytest() {
     );
     recordCheck(
       '5. Playtest End-to-End no Navegador',
-      `Criador + bala inicial única + badge fraqueza, HUD dark-cute/proximidade, pausa com legenda, dash/golpe físico, Fase 1 concluída (${maxEnergyObserved} energia), transições 3s, compra Sorte+Força, Fase 2 -> GAME_OVER, localStorage (${STORAGE_KEY}), reinício, ?qa=1 gating/limite SSJ 1..5, inflação +10% Santuário & reset, Fase 5 poças e Fase 10 Chefe Fúria OK`
+      `1280x720 & 1366x768 tela cheia/0 scrollbar, HUD v5 estilo Elden Ring/proximidade, Criador + bala única, pausa, dash/golpe físico, Fase 1 concluída (${maxEnergyObserved} EM), transições 3s, compra Sorte+Força, Fase 2 -> GAME_OVER, localStorage (${STORAGE_KEY}), ?qa=1 SSJ 1..5, inflação +10% & reset, Fase 5 poças, Fase 10 Chefe Fúria e IA Flanker/VFX v5 OK`
     );
   } finally {
     await browserCtx.cleanup();
@@ -2653,6 +3431,7 @@ async function main() {
   auditLevels();
   auditCandiesAndScaling();
   await auditV4ContractsAndThemes();
+  await auditV5ContractsAndAI();
   await auditRelativePathsAndAssetsOnDisk();
   if (!skipBrowser) {
     await auditBrowserAndPlaytest();
